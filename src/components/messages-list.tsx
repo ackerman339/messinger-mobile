@@ -1,4 +1,7 @@
 import { LocationContent } from './location-content';
+import { MessageQuote } from './message-quote';
+import { ForwardMessagesDialog } from './forward-messages-dialog';
+import { SwipeToReply } from './swipe-to-reply';
 import { mergeLocation } from '../types/location';
 import type { LocationState } from '../types/location';
 import { useIsFocused } from '@react-navigation/native';
@@ -46,7 +49,7 @@ const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 5 };
 
 export function MessageList() {
   const { user } = useUserContext();
-  const { activeConversation, isLoadingAttachment, emptiedConversation } =
+  const { activeConversation, isLoadingAttachment, emptiedConversation, setReplyTarget } =
     useChatContext();
 
   const conversationId = activeConversation?.id ?? null;
@@ -61,6 +64,7 @@ export function MessageList() {
   const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>(
     [],
   );
+  const [forwardOpen, setForwardOpen] = useState(false);
   const [isDeletingMessagesLoading, setIsDeletingMessagesLoading] =
     useState(false);
 
@@ -396,28 +400,12 @@ export function MessageList() {
         const message = messages.find(
           (item) => (item.messageId || item.id) === messageId,
         );
-        if (!message || message.localStatus) return current;
-        if (
-          message.senderId !== user?.id &&
-          (message.content === '' || message.attachments?.length)
-        )
-          return current;
-        if (current.length > 0) {
-          const selectedAreOwn = current.every((id) =>
-            messages.some(
-              (item) =>
-                (item.messageId || item.id) === id &&
-                item.senderId === user?.id,
-            ),
-          );
-          if (!user || message.senderId !== user.id || !selectedAreOwn)
-            return current;
-        }
+        if (!message || message.localStatus || (message.type && message.type !== 'MESSAGE')) return current;
 
         return [...current, messageId];
       });
     },
-    [messages, user],
+    [messages],
   );
 
   /**
@@ -500,10 +488,11 @@ export function MessageList() {
           status={item.localStatus ?? getDeliveryStatus(item.deliveries ?? [], updates.get(messageId))}
           selected={selectedMessageIds.includes(messageId)}
           onSelect={toggleMessageSelection}
+          onReply={selectedMessageIds.length || activeConversation?.isDeleted || !setReplyTarget ? undefined : setReplyTarget}
         />
       );
     },
-    [locations, selectedMessageIds, toggleMessageSelection, updates, visibleLocations],
+    [activeConversation?.isDeleted, locations, selectedMessageIds, setReplyTarget, toggleMessageSelection, updates, visibleLocations],
   );
 
   const keyExtractor = useCallback(
@@ -529,6 +518,16 @@ export function MessageList() {
 
   return (
     <YStack flex={1} position='relative'>
+      {forwardOpen && (
+        <ForwardMessagesDialog
+          messages={selectedMessages}
+          onClose={() => setForwardOpen(false)}
+          onDone={() => {
+            setForwardOpen(false);
+            clearSelection();
+          }}
+        />
+      )}
       {selectedMessageIds.length > 0 && (
         <MessageSelectionBar
           count={selectedMessageIds.length}
@@ -536,6 +535,7 @@ export function MessageList() {
           canCopy={selectedText !== ''}
           canDelete={canDelete}
           onCopy={copyMessages}
+          onForward={selectedMessages.length > 0 ? () => setForwardOpen(true) : undefined}
           onDelete={deleteMessages}
           onClose={clearSelection}
         />
@@ -582,6 +582,7 @@ type MessageBubbleProps = {
   message: Message;
   selected: boolean;
   onSelect: (messageId: string) => void;
+  onReply?: (message: Message) => void;
 };
 
 function MessageBubble({
@@ -591,6 +592,7 @@ function MessageBubble({
   status,
   selected,
   onSelect,
+  onReply,
 }: MessageBubbleProps) {
   const { user } = useUserContext();
   const { activeConversation, conversations } = useChatContext();
@@ -645,10 +647,14 @@ function MessageBubble({
     } else if (!message.localStatus) onSelect(messageId);
   }
 
-  return (
+  const bubble = (
     <XStack width='100%' justify={isOwn ? 'flex-end' : 'flex-start'}>
       <Pressable
         onPress={handlePress}
+        accessibilityActions={onReply && !message.localStatus ? [{ name: 'reply', label: 'Responder' }] : undefined}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === 'reply') onReply?.(message);
+        }}
         style={{
           maxWidth: '76%',
           borderRadius: 8,
@@ -673,6 +679,8 @@ function MessageBubble({
               {senderName}
             </Text>
           )}
+          {message.forwarded && <Text fontSize='$1' color='$textSecondary' fontStyle='italic'>Reenviado</Text>}
+          {message.reply && <MessageQuote reply={message.reply} />}
           {location ? (
             <LocationContent
               location={location}
@@ -728,6 +736,9 @@ function MessageBubble({
       </Pressable>
     </XStack>
   );
+  return onReply && !message.localStatus
+    ? <SwipeToReply onReply={() => onReply(message)}>{bubble}</SwipeToReply>
+    : bubble;
 }
 
 type MessageAttachmentProps = {

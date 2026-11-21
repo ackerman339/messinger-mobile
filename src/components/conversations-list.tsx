@@ -1,12 +1,14 @@
 import { COLORS } from '@/src/lib/constants';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { ContactRound, MessagesSquare, Phone } from 'lucide-react-native';
+import { CircleDashed, ContactRound, MessagesSquare, Phone } from 'lucide-react-native';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, type ListRenderItem } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, View, type ListRenderItem } from 'react-native';
 import { Avatar, Button, Input, Text, XStack, YStack } from 'tamagui';
 import { CallHistoryList } from './call-history-list';
 import { ContactsList } from './contacts-list';
+import { StatusesPanel } from './statuses-panel';
+import { useStatuses } from '@/src/hooks/use-statuses';
 
 import { wsClient } from '@/src/clients/websocket-client';
 import { useChatContext } from '@/src/contexts/chat-context';
@@ -21,12 +23,20 @@ import { ChatMenu } from './chat-menu';
 import type { Conversation, ConversationEvent, Message } from '@/src/types/conversation';
 
 const tabs = [
-  { value: 'chats', label: 'Chats', Icon: MessagesSquare },
+  { value: 'chats', label: 'Conversaciones', Icon: MessagesSquare },
   { value: 'calls', label: 'Llamadas', Icon: Phone },
   { value: 'contacts', label: 'Contactos', Icon: ContactRound },
+  { value: 'statuses', label: 'Estados', Icon: CircleDashed },
 ] as const;
 
 export function ConversationList() {
+  const { user } = useUserContext();
+  return <ConversationListContent key={user?.id} />;
+}
+
+function ConversationListContent() {
+  const feed = useStatuses();
+  const hasNewStatuses = feed.others.some(({ unseen }) => unseen);
   const [activeTab, setActiveTab] = useState<(typeof tabs)[number]['value']>('chats');
   const {
     conversations,
@@ -112,43 +122,6 @@ export function ConversationList() {
           Pulse
         </Text>
       </XStack>
-      <XStack
-        accessibilityRole='tablist'
-        accessibilityLabel='Chats, llamadas y contactos'
-        borderBottomWidth={1}
-        borderBottomColor='$border'
-        px='$3'
-      >
-        {tabs.map(({ value, label, Icon }) => {
-          const selected = activeTab === value;
-          return (
-            <Pressable
-              key={value}
-              onPress={() => setActiveTab(value)}
-              accessibilityRole='tab'
-              accessibilityState={{ selected }}
-              accessibilityLabel={label}
-              style={{
-                flex: 1,
-                cursor: 'pointer',
-                borderBottomWidth: 2,
-                borderBottomColor: selected ? COLORS.accent : 'transparent',
-              }}
-            >
-              <XStack py='$3' items='center' justify='center' gap='$1'>
-                <Icon size={18} color={selected ? COLORS.accent : COLORS['text-secondary']} />
-                <Text
-                  fontSize='$3'
-                  fontWeight='600'
-                  color={selected ? '$accent' : '$textSecondary'}
-                >
-                  {label}
-                </Text>
-              </XStack>
-            </Pressable>
-          );
-        })}
-      </XStack>
       <YStack flex={1} display={activeTab === 'chats' ? 'flex' : 'none'}>
         <YStack px='$4' py='$3'>
           <Input
@@ -217,9 +190,62 @@ export function ConversationList() {
       </YStack>
       {activeTab === 'calls' && <CallHistoryList />}
       {activeTab === 'contacts' && <ContactsList />}
+      {activeTab === 'statuses' && <StatusesPanel feed={feed} />}
       <Text color='red' fontSize='$1'>
         APK version 1.7 .0
       </Text>
+      <XStack
+        accessibilityRole='tablist'
+        accessibilityLabel='Conversaciones, llamadas, contactos y estados'
+        borderTopWidth={1}
+        borderTopColor='$border'
+        bg='$bgApp'
+      >
+        {tabs.map(({ value, label, Icon }) => {
+          const selected = activeTab === value;
+          const showDot = value === 'statuses' && hasNewStatuses;
+          return (
+            <Pressable
+              key={value}
+              onPress={() => setActiveTab(value)}
+              accessibilityRole='tab'
+              accessibilityState={{ selected }}
+              accessibilityLabel={showDot ? 'Estados, hay estados nuevos' : label}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                minHeight: 56,
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
+                paddingHorizontal: 3,
+                paddingVertical: 6,
+                borderTopWidth: 2,
+                borderTopColor: selected ? COLORS.accent : 'transparent',
+              }}
+            >
+              <View>
+                <Icon size={20} color={selected ? COLORS.accent : COLORS['text-secondary']} />
+                {showDot && (
+                  <View
+                    className='absolute -right-1 -top-1 size-3 rounded-full border-2 border-white bg-blue-600'
+                    accessible={false}
+                  />
+                )}
+              </View>
+              <Text
+                text='center'
+                fontSize='$1'
+                fontWeight='600'
+                numberOfLines={2}
+                color={selected ? '$accent' : '$textSecondary'}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </XStack>
     </YStack>
   );
 }

@@ -1,6 +1,7 @@
 import { ScaledText } from '@/src/components/scaled-text';
 import { useTextSize } from '@/src/contexts/text-size-context';
 import { LocationCompose } from './location-compose';
+import { MessageQuote } from './message-quote';
 import { ChevronRight, Smile } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, Pressable, TextInput, View } from 'react-native';
@@ -21,6 +22,8 @@ export function MessageComposer() {
     isLoadingAttachment,
     prepareAttachments,
     handleSendMessage,
+    replyTarget,
+    setReplyTarget,
   } = useChatContext();
 
   const inputRef = useRef<TextInput>(null);
@@ -49,6 +52,10 @@ export function MessageComposer() {
   const disabled =
     !!activeConversation?.isDeleted ||
     (!activeConversation && !receiverId);
+
+  useEffect(() => {
+    if (replyTarget && !disabled) inputRef.current?.focus();
+  }, [replyTarget, disabled]);
 
   function handleChange(value: string) {
     setMessage(value);
@@ -212,6 +219,7 @@ export function MessageComposer() {
         </View>
       ) : (
         <>
+          {replyTarget && <MessageQuote reply={replyTarget} onClear={() => setReplyTarget(null)} />}
           <View className='flex-row items-end gap-x-1'>
             <AttachmentMenu
               disabled={disabled || isLoadingAttachment}

@@ -202,19 +202,22 @@ test('received message press enables selection', () => {
 const anotherOwn = { ...own, id: 'three', messageId: 'three' };
 const anotherReceived = { ...received, id: 'four', messageId: 'four' };
 const selectionMessages = [own, received, anotherOwn, anotherReceived];
-test('a received message locks out any additional selection until deselected', () => {
+test('received and own messages can be selected together for forwarding', () => {
   const f = fixture(['two'], selectionMessages);
-  assert.deepEqual(f.select('one'), ['two']);
-  assert.deepEqual(f.select('four'), ['two']);
+  assert.deepEqual(f.select('one'), ['two', 'one']);
+  assert.deepEqual(f.select('four'), ['two', 'four']);
   assert.deepEqual(f.select('two'), []);
+  assert.equal(typeof f.bar.onForward, 'function');
+  assert.equal(f.bar.canDelete, false);
 });
-test('own messages allow multiple selection but never include received messages', () => {
+test('multiple own messages remain deletable, but mixed selections cannot be deleted', () => {
   const single = fixture(['one'], selectionMessages);
   assert.deepEqual(single.select('three'), ['one', 'three']);
-  assert.deepEqual(single.select('two'), ['one']);
+  assert.deepEqual(single.select('two'), ['one', 'two']);
   const multiple = fixture(['one', 'three'], selectionMessages);
-  assert.deepEqual(multiple.select('two'), ['one', 'three']);
+  assert.equal(multiple.bar.canDelete, true);
   assert.deepEqual(multiple.select('one'), ['three']);
+  assert.equal(fixture(['one', 'two'], selectionMessages).bar.canDelete, false);
 });
 test('an empty selection accepts either an own or received message', () => {
   const f = fixture([], selectionMessages);
@@ -230,7 +233,7 @@ test('messages with attachments cannot be copied even when they contain a captio
   await f.bar.onCopy();
   assert.deepEqual(f.copied, []);
 });
-test('received attachments and empty text never open selection', () => {
+test('received attachments and empty text can be selected for forwarding', () => {
   const f = fixture(
     [],
     [
@@ -238,8 +241,8 @@ test('received attachments and empty text never open selection', () => {
       { ...anotherReceived, content: '' },
     ],
   );
-  assert.deepEqual(f.select('two'), []);
-  assert.deepEqual(f.select('four'), []);
+  assert.deepEqual(f.select('two'), ['two']);
+  assert.deepEqual(f.select('four'), ['four']);
 });
 
 test('group bubbles display the current sender name and use known members for older messages', () => {
@@ -318,4 +321,15 @@ test('tapping an HTTP or HTTPS link opens it while tapping its bubble selects th
   });
   nodes(tree).find((node) => node.type === 'Pressable').props.onPress();
   assert.deepEqual(selected, ['two']);
+});
+
+test('the mobile bubble exposes the reply gesture for a confirmed message', () => {
+  const { bubble } = fixture([], []);
+  const replies = [];
+  const args = { message: received, selected: false, onSelect() {}, onReply: (message) => replies.push(message) };
+  const gesture = bubble(args);
+  assert.equal(gesture.type, 'SwipeToReply');
+  gesture.props.onReply();
+  assert.equal(replies[0].id, 'two');
+  assert.notEqual(bubble({ ...args, message: { ...received, localStatus: 'PENDING' } }).type, 'SwipeToReply');
 });

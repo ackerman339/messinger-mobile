@@ -1,4 +1,4 @@
-import { Copy, Trash2, X } from 'lucide-react-native';
+import { Copy, Forward, Trash2, X } from 'lucide-react-native';
 import { ActivityIndicator } from 'react-native';
 import { Button, Text, XStack } from 'tamagui';
 
@@ -8,6 +8,7 @@ type MessageSelectionBarProps = {
   canCopy: boolean;
   canDelete: boolean;
   onCopy: () => void;
+  onForward?: () => void;
   onDelete: () => void;
   onClose: () => void;
 };
@@ -18,6 +19,7 @@ export function MessageSelectionBar({
   canCopy,
   canDelete,
   onCopy,
+  onForward,
   onDelete,
   onClose,
 }: MessageSelectionBarProps) {
@@ -62,6 +64,11 @@ export function MessageSelectionBar({
       </XStack>
 
       <XStack items='center' gap='$2'>
+        {onForward && (
+          <Button unstyled p='$2' disabled={isLoading} onPress={onForward} accessibilityLabel='Reenviar mensajes'>
+            <Forward size={20} color='#000000' />
+          </Button>
+        )}
         {canCopy && (
           <Button
             unstyled

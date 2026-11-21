@@ -2,7 +2,7 @@ import type { LocationInput } from '../types/location';
 import { createContext, useContext } from 'react';
 
 import type { Response } from '@/src/services/user';
-import type { Conversation } from '@/src/types/conversation';
+import type { Conversation, Message, MessageReply } from '@/src/types/conversation';
 import type { FileAttachment, LocalFile } from '@/src/types/file';
 import type { User } from '@/src/types/user';
 
@@ -14,6 +14,8 @@ export type ChatContextValue = {
   receiverId: string;
   hasMoreConversations: boolean;
   isLoadingAttachment: boolean;
+  replyTarget: MessageReply | null;
+  setReplyTarget: (message: Message | null) => void;
   emptiedConversation: Pick<Conversation, 'id'> | null;
   handleEmptyChat: (conversationId: string) => void;
   handleRemoveConversation: (conversationId: string) => void;
@@ -46,6 +48,8 @@ export const ChatContext = createContext<ChatContextValue>({
   hasMoreConversations: false,
   isLoadingAttachment: false,
   emptiedConversation: null,
+  replyTarget: null,
+  setReplyTarget: () => {},
   handleEmptyChat: () => {},
   handleRemoveConversation: () => {},
   handleGroupDeleted: () => {},

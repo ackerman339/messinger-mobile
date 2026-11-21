@@ -48,6 +48,9 @@ const searchCode = ts.transpileModule(
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 } },
 ).outputText;
 
+function Statuses() {
+  return React.createElement('section', null, 'statuses fixture');
+}
 function Calls() {
   return React.createElement('section', null, 'calls fixture');
 }
@@ -61,6 +64,7 @@ function nodes(node) {
 }
 function fixture({ conversations = [], contacts = new Map() } = {}) {
   let selected = 'chats';
+  const feed = { own: { unseen: true }, others: [] };
   let query = '';
   let paginationRequests = 0;
   let paginationEnabled;
@@ -95,6 +99,8 @@ function fixture({ conversations = [], contacts = new Map() } = {}) {
     if (name.endsWith('/call-buttons')) return { CallButtons: () => null };
     if (name === './header-button') return { HeaderButton: () => null };
     if (name.includes('/lib/utils')) return {};
+    if (name.endsWith('/hooks/use-statuses')) return { useStatuses: () => feed };
+    if (name === './statuses-panel') return { StatusesPanel: Statuses };
     if (name.includes('contacts-list')) return { ContactsList: Contacts };
     if (name.includes('call-history-list')) return { CallHistoryList: Calls };
     if (name.includes('chat-menu'))
@@ -117,6 +123,7 @@ function fixture({ conversations = [], contacts = new Map() } = {}) {
       return {
         FlatList: 'FlatList',
         Pressable: 'Pressable',
+        View: 'View',
         ActivityIndicator: 'ActivityIndicator',
       };
     if (name === 'tamagui')
@@ -129,7 +136,7 @@ function fixture({ conversations = [], contacts = new Map() } = {}) {
         Input: 'Input',
       };
     if (name === 'lucide-react-native')
-      return { ContactRound: 'ContactRound', MessagesSquare: 'MessagesSquare', Phone: 'Phone' };
+      return { CircleDashed: 'CircleDashed', ContactRound: 'ContactRound', MessagesSquare: 'MessagesSquare', Phone: 'Phone' };
     if (name.includes('lib/constants'))
       return { COLORS: { accent: '#54a9eb', 'text-secondary': '#707579' } };
     if (name.startsWith('@')) return {};
@@ -146,7 +153,11 @@ function fixture({ conversations = [], contacts = new Map() } = {}) {
   const header = { exports: {} };
   new Function('require', 'module', 'exports', headerCode)(dependency, header, header.exports);
   return {
-    render: () => module.exports.ConversationList(),
+    render() {
+      const section = module.exports.ConversationList();
+      return section.type(section.props);
+    },
+    feed,
     renderHeader(conversation) {
       context.activeConversation = conversation;
       return header.exports.ChatHeader();
@@ -155,13 +166,19 @@ function fixture({ conversations = [], contacts = new Map() } = {}) {
     paginationRequests: () => paginationRequests,
   };
 }
-test('mobile tabs switch the sidebar between chats, calls and contacts', () => {
+test('mobile bottom navigation switches between conversations, calls, contacts and statuses', () => {
   const view = fixture();
   let tree = view.render();
   const tabs = nodes(tree).filter(
     (node) => node.props?.accessibilityRole === 'tab',
   );
-  assert.equal(tabs.length, 3);
+  assert.equal(tabs.length, 4);
+  assert.equal(tabs[3].props.accessibilityLabel, 'Estados');
+  const bar = nodes(tree).find((node) => node.props?.accessibilityRole === 'tablist');
+  assert.equal(tree.props.children.at(-1), bar);
+  assert.equal(tabs[0].props.style.alignItems, 'center');
+  assert.equal(tabs[0].props.children[0].props.children[0].type, 'MessagesSquare');
+  assert.equal(tabs[0].props.children[1].props.children, 'Conversaciones');
   assert.equal(tabs[2].props.accessibilityLabel, 'Contactos');
   assert.equal(tabs[0].props.accessibilityState.selected, true);
   assert.equal(tabs[1].props.accessibilityLabel, 'Llamadas');
@@ -177,8 +194,12 @@ test('mobile tabs switch the sidebar between chats, calls and contacts', () => {
   tree = view.render();
   assert.ok(nodes(tree).some((node) => node.type === Contacts));
   assert.ok(!nodes(tree).some((node) => node.type === Calls));
+  tabs[3].props.onPress();
+  tree = view.render();
+  assert.ok(nodes(tree).some((node) => node.type === Statuses));
+  assert.ok(!nodes(tree).some((node) => node.type === Contacts));
   const chats = nodes(tree).find(
-    (node) => node.props?.accessibilityLabel === 'Chats',
+    (node) => node.props?.accessibilityLabel === 'Conversaciones',
   );
   chats.props.onPress();
   tree = view.render();
@@ -283,4 +304,23 @@ test('the conversation search uses local usernames, saved names and group names'
     }
     assert.equal(view.paginationRequests(), 0);
   }
+});
+
+test('the new-status dot reflects unread contacts on every tab and uses the feed shown in Estados', () => {
+  const view = fixture();
+  const statusTab = () => nodes(view.render()).find((node) => node.props?.accessibilityLabel?.startsWith('Estados'));
+  const hasDot = () => nodes(statusTab()).some((node) => node.props?.className?.includes('bg-blue-600'));
+
+  assert.equal(statusTab().props.accessibilityLabel, 'Estados');
+  assert.equal(hasDot(), false);
+  view.feed.others = [{ unseen: true }, { unseen: false }];
+  assert.equal(statusTab().props.accessibilityLabel, 'Estados, hay estados nuevos');
+  assert.equal(hasDot(), true);
+  statusTab().props.onPress();
+  const panel = nodes(view.render()).find((node) => node.type === Statuses);
+  assert.equal(panel.props.feed, view.feed);
+  assert.equal(hasDot(), true);
+  view.feed.others[0].unseen = false;
+  assert.equal(statusTab().props.accessibilityLabel, 'Estados');
+  assert.equal(hasDot(), false);
 });
