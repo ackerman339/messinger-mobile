@@ -259,6 +259,7 @@ test('the provider adds incoming invitations as pending conversations and remove
     ...h.react,
     useEffect: (effect) => effects.push(effect),
     useMemo: (callback) => callback(),
+    useCallback: (callback) => callback,
   };
   const { ChatProvider } = load('providers/chat-provider.tsx', {
     react: { ...react, useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() },
@@ -276,9 +277,14 @@ test('the provider adds incoming invitations as pending conversations and remove
     '@/src/services/files': { fileService: {} },
     '@/src/services/user': { userService: {} },
     '@/src/services/groups': service(),
-    '@/src/hooks/use-cursor-pagination': {
-      useCursorPagination: () => ({ items: [] }),
+    '@/src/hooks/use-cached-list': {
+      useCachedList() {
+        const [records, setRecords] = h.react.useState(new Map());
+        return { records, setRecords };
+      },
     },
+    '@/src/services/offline-session': { offlineListKey: (list, id) => `${list}:${id}` },
+    '@/src/services/conversation-list-state': {},
     '@/src/clients/websocket-client': {
       wsClient: {
         on: (event, handler) => {

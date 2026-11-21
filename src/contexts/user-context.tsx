@@ -5,6 +5,7 @@ import type { User } from '@/src/types/user';
 interface UserContextValue {
   user: User | null;
   loading: boolean;
+  canSync: boolean;
   updateProfile: (profile: User) => void;
   logout: () => Promise<void>;
 }

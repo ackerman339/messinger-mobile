@@ -1,3 +1,4 @@
+import { clearOfflineSession } from '../services/offline-session';
 import { create } from 'axios';
 import { router } from 'expo-router';
 import { Platform } from 'react-native';
@@ -59,6 +60,8 @@ httpClient.interceptors.response.use(
   (response) => response,
   async (error) => {
     if (error.response?.status === 401) {
+      clearOfflineSession();
+      await tokenStorage.clear();
       router.replace('/auth');
     }
 

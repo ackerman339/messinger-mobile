@@ -33,6 +33,7 @@ export type ChatContextValue = {
   handleReceiverId: (id: string) => void;
   unSetCurrentConversation: () => void;
   loadMoreConversations: () => void;
+  refreshConversations: () => void;
   handleNewConversation: (conversation: Conversation) => void;
 };
 
@@ -56,6 +57,7 @@ export const ChatContext = createContext<ChatContextValue>({
   handleReceiverId: () => {},
   unSetCurrentConversation: () => {},
   loadMoreConversations: () => {},
+  refreshConversations: () => {},
   handleNewConversation: () => {},
 });
 

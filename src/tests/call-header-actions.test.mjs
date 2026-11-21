@@ -28,11 +28,14 @@ function fixture(
   invitation,
   isDeleted,
   contacts = new Map(),
+  deleteConversation = async () => {},
 ) {
   const requests = [],
     emptied = [],
     alerts = [],
-    cleared = [];
+    cleared = [],
+    deletionRequests = [],
+    removed = [];
   const conversation = {
     id: 'chat',
     type,
@@ -67,11 +70,13 @@ function fixture(
       Eraser: 'Eraser',
       MoreVertical: 'MoreVertical',
       Radio: 'Radio',
+      Trash2: 'Trash2',
     },
     '@/src/contexts/chat-context': {
       useChatContext: () => ({
         activeConversation: conversation,
         handleEmptyChat: (id) => cleared.push(id),
+        handleRemoveConversation: (id) => removed.push(id),
       }),
     },
     '@/src/contexts/user-context': {
@@ -81,6 +86,10 @@ function fixture(
     '@/src/services/conversation': {
       conversationService: {
         requestUserConnection: async (data) => requests.push(data),
+        deletePrivateConversation: async (data) => {
+          deletionRequests.push(data);
+          await deleteConversation();
+        },
         emptyMessages: async (data) => {
           emptied.push(data);
           await empty();
@@ -98,7 +107,7 @@ function fixture(
   const action = (label) =>
     nodes(tree).find((node) => node.props?.accessibilityLabel === label)
       ?.props.onPress;
-  return { action, requests, emptied, alerts, cleared };
+  return { action, requests, emptied, alerts, cleared, deletionRequests, removed };
 }
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -169,4 +178,17 @@ test('only private conversations with an unsaved participant offer adding a cont
   const contacts = new Map([['bob', { userId: 'bob' }]]);
   const saved = fixture('PRIVATE', undefined, undefined, undefined, undefined, contacts);
   assert.equal(saved.action('Agregar como contacto'), undefined);
+});
+
+
+test('private chat deletion requires confirmation and a successful API response', async () => {
+  const f = fixture();
+  f.action('Eliminar conversación')();
+  assert.deepEqual(f.deletionRequests, []);
+  assert.deepEqual(f.removed, []);
+  f.alerts[0].buttons.find((button) => button.text === 'Eliminar').onPress();
+  await flush();
+  assert.deepEqual(f.deletionRequests, [{ conversationId: 'chat' }]);
+  assert.deepEqual(f.removed, ['chat']);
+  assert.equal(fixture('GROUP').action('Eliminar conversación'), undefined);
 });

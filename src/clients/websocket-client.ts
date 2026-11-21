@@ -208,7 +208,7 @@ async function handleMessage(event: MessageEvent) {
         if (message === 'WS_AUTH:SESSION_REVOKED') {
           disconnect();
           messageSync.setAccount();
-          await authService.logout();
+          await authService.logout().catch(() => {});
           await tokenStorage.clear();
           router.replace('/auth');
 

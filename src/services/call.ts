@@ -7,10 +7,10 @@ import type {
 } from '@/src/types/service-response';
 
 export const callService = {
-  getHistories: async (params: PaginationParams) => {
+  getHistories: async (params: PaginationParams, signal?: AbortSignal) => {
     const response = await httpClient.get<
       ApiResponse<Pagination<CallHistoryItem>>
-    >('/call/histories', { params });
+    >('/call/histories', { params, signal, timeout: 8000 });
     return response.data.result;
   },
 

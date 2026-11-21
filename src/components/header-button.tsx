@@ -22,7 +22,7 @@ import { COLORS } from '@/src/lib/constants';
 export function HeaderButton() {
   const { user } = useUserContext();
   const { contacts, status } = useContactsContext();
-  const { activeConversation, handleEmptyChat } = useChatContext();
+  const { activeConversation, handleEmptyChat, handleRemoveConversation } = useChatContext();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -102,6 +102,35 @@ export function HeaderButton() {
             void handleEmptyMessages();
           },
         },
+      ],
+    );
+  }
+
+  async function handleDeleteConversation() {
+    if (pending.current || activeConversation?.type !== 'PRIVATE') return;
+    const conversationId = activeConversation.id;
+    pending.current = true;
+    setBusy(true);
+
+    try {
+      await conversationService.deletePrivateConversation({ conversationId });
+      handleRemoveConversation(conversationId);
+    } catch {
+      Alert.alert('No se pudo eliminar la conversación', 'Inténtalo de nuevo.');
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
+  function confirmDeleteConversation() {
+    setOpen(false);
+    Alert.alert(
+      '¿Eliminar conversación?',
+      'La conversación desaparecerá de tu lista.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Eliminar', style: 'destructive', onPress: () => { void handleDeleteConversation(); } },
       ],
     );
   }
@@ -298,6 +327,29 @@ export function HeaderButton() {
                 Vaciar chat
               </Text>
             </Button>
+            {activeConversation.type === 'PRIVATE' && (
+              <Button
+                unstyled
+                width='100%'
+                minH={44}
+                px='$3'
+                py='$2'
+                gap='$3'
+                flexDirection='row'
+                items='center'
+                disabled={busy}
+                cursor={busy ? 'auto' : 'pointer'}
+                accessibilityRole='button'
+                accessibilityLabel='Eliminar conversación'
+                onPress={confirmDeleteConversation}
+                pressStyle={{ bg: '$backgroundHover' }}
+              >
+                <Trash2 size={18} color={COLORS.danger} />
+                <Text shrink={1} color='#ef505d' fontSize='$3'>
+                  Eliminar conversación
+                </Text>
+              </Button>
+            )}
             {isActiveGroup &&
               (isOwner
                 ? renderGroupAction('delete')

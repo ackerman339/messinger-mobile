@@ -10,6 +10,7 @@ import { UserContext } from '@/src/contexts/user-context';
 import { usePushNotifications } from '@/src/hooks/use-push-notifications';
 import { authService } from '@/src/services/auth';
 import { tokenStorage } from '@/src/token-storage';
+import { clearOfflineSession, isSessionRejected, readOfflineSession, saveOfflineUser } from '@/src/services/offline-session';
 
 import type { ReactNode } from 'react';
 import type { AppStateStatus } from 'react-native';
@@ -20,6 +21,8 @@ const WEB_SOCKET_URL = process.env.EXPO_PUBLIC_WEB_SOCKET_URL!;
 export function UserProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [canSync, setCanSync] = useState(false);
+  const verifiedRef = useRef(false);
   const { unregisterPushNotifications } = usePushNotifications(user);
 
   /**
@@ -48,7 +51,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
    * user and the app is active.
    */
   const connectWebSocket = () => {
-    if (!userRef.current) {
+    if (!userRef.current || !verifiedRef.current) {
       return;
     }
 
@@ -100,38 +103,81 @@ export function UserProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  /**
-   * Restore the authentication session when the provider
-   * is mounted.
-   */
   useEffect(() => {
-    async function bootstrapSession() {
+    let disposed = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
+
+    function applyProfile(profile: User) {
+      if (userRef.current?.id && userRef.current.id !== profile.id) {
+        clearOfflineSession(userRef.current.id);
+      }
+      setNotificationUser(profile.id);
+      messageSync.setAccount(profile.id);
+      userRef.current = profile;
+      setUser(profile);
+    }
+
+    async function verify() {
+      if (disposed || loggedOutRef.current) return;
       try {
-        const currentUser = await authService.me();
-
-        setNotificationUser(currentUser.id);
-        messageSync.setAccount(currentUser.id);
-        userRef.current = currentUser;
-        setUser(currentUser);
-
-        loggedOutRef.current = false;
-
-        connectWebSocket();
-      } catch {
-        clearNotificationSession();
-        messageSync.setAccount();
-        userRef.current = null;
-        setUser(null);
+        const profile = await authService.me(controller.signal);
+        if (disposed || loggedOutRef.current) return;
+        applyProfile(profile);
+        saveOfflineUser(profile);
+        verifiedRef.current = true;
+        setCanSync(true);
+        if (AppState.currentState === 'active') connectWebSocket();
+      } catch (error) {
+        if (disposed || loggedOutRef.current) return;
+        if (isSessionRejected(error)) {
+          clearOfflineSession();
+          clearNotificationSession();
+          messageSync.setAccount();
+          userRef.current = null;
+          setUser(null);
+          await tokenStorage.clear();
+          if (!disposed) router.replace('/auth');
+        } else {
+          retry = setTimeout(() => void verify(), 5000);
+        }
       } finally {
-        setLoading(false);
+        if (!disposed) setLoading(false);
       }
     }
 
-    bootstrapSession();
+    async function restore() {
+      const tokens = await Promise.all([
+        tokenStorage.getAccessToken(), tokenStorage.getRefreshToken(),
+      ]).catch(() => []);
+      if (disposed || loggedOutRef.current) return;
+      if (!tokens.every(Boolean) || tokens.length !== 2) {
+        clearOfflineSession();
+        setLoading(false);
+        router.replace('/auth');
+        return;
+      }
+      const cached = readOfflineSession()?.user;
+      if (cached) {
+        applyProfile(cached);
+        setLoading(false);
+      }
+      void verify();
+    }
+    void restore();
+    return () => {
+      disposed = true;
+      controller.abort();
+      clearTimeout(retry);
+    };
+    // This effect owns the verification loop for one mounted session.
   }, []);
 
   const logout = async () => {
     loggedOutRef.current = true;
+    verifiedRef.current = false;
+    clearOfflineSession(userRef.current?.id);
+    setCanSync(false);
     messageSync.setAccount();
     clearNotificationSession();
     stopCallRuntime();
@@ -151,7 +197,9 @@ export function UserProvider({ children }: { children: ReactNode }) {
   };
 
   function updateProfile(profile: User) {
-    setUser((current) => current?.id === profile.id ? profile : current);
+    if (userRef.current?.id !== profile.id || loggedOutRef.current) return;
+    saveOfflineUser(profile);
+    setUser(profile);
   }
 
   return (
@@ -159,6 +207,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
       value={{
         user,
         loading,
+        canSync,
         updateProfile,
         logout,
       }}

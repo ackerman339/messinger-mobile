@@ -13,8 +13,8 @@ import { useChatContext } from '@/src/contexts/chat-context';
 import { useContactsContext } from '@/src/contexts/contacts-context';
 import { contactDisplayName } from '@/src/types/contact';
 import { useUserContext } from '@/src/contexts/user-context';
+import { sortConversations } from '@/src/services/conversation-list-state';
 import { conversationService } from '@/src/services/conversation';
-import { WS_SERVER_EVENTS } from '@/src/types/websocket';
 
 import { ChatMenu } from './chat-menu';
 
@@ -35,7 +35,8 @@ export function ConversationList() {
     hasMoreConversations,
     handleCurrentConversation,
     loadMoreConversations,
-    handleNewConversation,
+    refreshConversations,
+    error,
   } = useChatContext();
 
   /**
@@ -44,40 +45,7 @@ export function ConversationList() {
    */
   const loadingMoreRef = useRef(false);
 
-  const conversationsItems = Array.from(conversations.values()).sort(
-    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
-  );
-
-  /**
-   * Listen for messages that belong to conversations
-   * that are not currently present in the conversation list.
-   *
-   * Same behavior as the web implementation.
-   */
-  useLayoutEffect(() => {
-    const unsubscribeNewConversationFrom = wsClient.on(
-      WS_SERVER_EVENTS.NEW_MESSAGE,
-      async (message) => {
-        if (message.conversation && !conversations.has(message.conversation.id)) {
-          handleNewConversation(message.conversation);
-        }
-      },
-    );
-
-    const unsubscribeNewConversationTo = wsClient.on(
-      WS_SERVER_EVENTS.MESSAGE_SENT,
-      async (message) => {
-        if (message.conversation && !conversations.has(message.conversation.id)) {
-          handleNewConversation(message.conversation);
-        }
-      },
-    );
-
-    return () => {
-      unsubscribeNewConversationFrom();
-      unsubscribeNewConversationTo();
-    };
-  }, [conversations, handleNewConversation]);
+  const conversationsItems = sortConversations(conversations.values());
 
   /**
    * Load the next page when the user reaches
@@ -195,6 +163,12 @@ export function ConversationList() {
             accessibilityLabel='Buscar conversaciones'
           />
         </YStack>
+        {error && (
+          <XStack px='$4' gap='$2' items='center' flexWrap='wrap'>
+            <Text accessibilityRole='alert' color='$textSecondary'>{error}</Text>
+            <Button chromeless onPress={refreshConversations}>Reintentar</Button>
+          </XStack>
+        )}
         {loadingConversations && conversationsItems.length === 0 ? (
           <ListState label='Cargando conversaciones...' />
         ) : !loadingConversations && conversationsItems.length === 0 ? (
@@ -265,7 +239,6 @@ type ConversationRowProps = {
 function ConversationRow({ conversation, isActive, onSelect }: ConversationRowProps) {
   const { user } = useUserContext();
   const { contacts } = useContactsContext();
-  const { activeConversation, emptiedConversation } = useChatContext();
 
   const privateConversationMember =
     conversation.type === 'PRIVATE'
@@ -286,9 +259,7 @@ function ConversationRow({ conversation, isActive, onSelect }: ConversationRowPr
 
   const avatarText = title ? title.slice(0, 2).toUpperCase() : '';
 
-  const [unreadMessageCount, setUnreadMessageCount] = useState(
-    privateConversationUser?.unreadCount ?? 0,
-  );
+  const unreadMessageCount = isActive ? 0 : (privateConversationUser?.unreadCount ?? 0);
 
   const lastEntryRef = useRef<Pick<Message, 'type' | 'metadata'> | undefined>(
     conversation.lastMessage,
@@ -299,30 +270,11 @@ function ConversationRow({ conversation, isActive, onSelect }: ConversationRowPr
   );
 
   useEffect(() => {
-    if (emptiedConversation?.id !== conversation.id) return;
-    lastEntryRef.current = undefined;
-    setLastMessageContent('');
-    setUnreadMessageCount(0);
-  }, [emptiedConversation, conversation.id]);
+    lastEntryRef.current = conversation.lastMessage;
+    setLastMessageContent(getLastMessageContent(conversation.lastMessage));
+  }, [conversation.lastMessage]);
 
-  /**
-   * Listen for incoming messages.
-   */
   useLayoutEffect(() => {
-    const unsubscribeNewMessage = wsClient.on(WS_SERVER_EVENTS.NEW_MESSAGE, (message) => {
-      if ((message.conversation?.id ?? message.conversationId) !== conversation.id) return;
-      if (activeConversation?.id !== conversation.id) setUnreadMessageCount((previous) => previous + 1);
-      lastEntryRef.current = message;
-      setLastMessageContent(getLastMessageContent(message));
-    });
-
-    const unsubscribeMessageSent = wsClient.on(WS_SERVER_EVENTS.MESSAGE_SENT, (message) => {
-      if ((message.conversation?.id ?? message.conversationId) === conversation.id) {
-        lastEntryRef.current = message;
-        setLastMessageContent(getLastMessageContent(message));
-      }
-    });
-
     function handleCallEvent({ conversationEvent }: { conversationEvent?: ConversationEvent }) {
       if (!conversationEvent || conversationEvent.conversationId !== conversation.id) return;
       lastEntryRef.current = conversationEvent;
@@ -351,27 +303,13 @@ function ConversationRow({ conversation, isActive, onSelect }: ConversationRowPr
     });
 
     return () => {
-      unsubscribeNewMessage();
-      unsubscribeMessageSent();
       unsubscribeHistoryDeleted();
       unsubscribeCallEnd();
       offGroupStarted();
       offGroupEnded();
       unsubscribeCallReject();
     };
-  }, [activeConversation, conversation.id]);
-
-  /**
-   * Reset local unread count when this conversation
-   * becomes active.
-   */
-  useEffect(() => {
-    if (activeConversation?.id !== conversation.id) {
-      return;
-    }
-
-    setUnreadMessageCount(0);
-  }, [activeConversation?.id, conversation.id]);
+  }, [conversation.id]);
 
   return (
     <Button

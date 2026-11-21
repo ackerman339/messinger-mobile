@@ -16,8 +16,8 @@ import { COLORS } from '@/src/lib/constants';
 import type { CallHistoryItem } from '@/src/types/call';
 
 export function CallHistoryList() {
-  const { user } = useUserContext();
-  const history = useCallHistory(user?.id);
+  const { user, canSync } = useUserContext();
+  const history = useCallHistory(user?.id, canSync);
   const busy = history.isLoading || !!history.deleting;
   function confirmRemove(call?: CallHistoryItem) {
     Alert.alert(
@@ -87,7 +87,7 @@ export function CallHistoryList() {
             <Pressable
               disabled={busy}
               onPress={
-                history.items.length ? history.loadMore : history.refresh
+                history.refresh
               }
             >
               <Text color='$accent' py='$2'>
