@@ -1,14 +1,17 @@
 import { COLORS } from '@/src/lib/constants';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { MessagesSquare, Phone } from 'lucide-react-native';
+import { ContactRound, MessagesSquare, Phone } from 'lucide-react-native';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, type ListRenderItem } from 'react-native';
 import { Avatar, Button, Input, Text, XStack, YStack } from 'tamagui';
+import { ContactsList } from './contacts-list';
 import { CallHistoryList } from './call-history-list';
 
 import { wsClient } from '@/src/clients/websocket-client';
 import { useChatContext } from '@/src/contexts/chat-context';
+import { useContactsContext } from '@/src/contexts/contacts-context';
+import { contactDisplayName } from '@/src/types/contact';
 import { useUserContext } from '@/src/contexts/user-context';
 import { conversationService } from '@/src/services/conversation';
 import { WS_SERVER_EVENTS } from '@/src/types/websocket';
@@ -17,8 +20,14 @@ import { ChatMenu } from './chat-menu';
 
 import type { Conversation, ConversationEvent, Message } from '@/src/types/conversation';
 
+const tabs = [
+  { value: 'chats', label: 'Chats', Icon: MessagesSquare },
+  { value: 'calls', label: 'Llamadas', Icon: Phone },
+  { value: 'contacts', label: 'Contactos', Icon: ContactRound },
+] as const;
+
 export function ConversationList() {
-  const [activeTab, setActiveTab] = useState<'chats' | 'calls'>('chats');
+  const [activeTab, setActiveTab] = useState<(typeof tabs)[number]['value']>('chats');
   const {
     conversations,
     activeConversation,
@@ -137,35 +146,35 @@ export function ConversationList() {
       </XStack>
       <XStack
         accessibilityRole='tablist'
-        accessibilityLabel='Chats y llamadas'
+        accessibilityLabel='Chats, llamadas y contactos'
         borderBottomWidth={1}
         borderBottomColor='$border'
         px='$3'
       >
-        {(['chats', 'calls'] as const).map((tab) => {
-          const selected = activeTab === tab;
-          const Icon = tab === 'chats' ? MessagesSquare : Phone;
+        {tabs.map(({ value, label, Icon }) => {
+          const selected = activeTab === value;
           return (
             <Pressable
-              key={tab}
-              onPress={() => setActiveTab(tab)}
+              key={value}
+              onPress={() => setActiveTab(value)}
               accessibilityRole='tab'
               accessibilityState={{ selected }}
-              accessibilityLabel={tab === 'chats' ? 'Chats' : 'Llamadas'}
+              accessibilityLabel={label}
               style={{
                 flex: 1,
+                cursor: 'pointer',
                 borderBottomWidth: 2,
                 borderBottomColor: selected ? COLORS.accent : 'transparent',
               }}
             >
-              <XStack py='$3' items='center' justify='center' gap='$2'>
+              <XStack py='$3' items='center' justify='center' gap='$1'>
                 <Icon size={18} color={selected ? COLORS.accent : COLORS['text-secondary']} />
                 <Text
                   fontSize='$3'
                   fontWeight='600'
                   color={selected ? '$accent' : '$textSecondary'}
                 >
-                  {tab === 'chats' ? 'Chats' : 'Llamadas'}
+                  {label}
                 </Text>
               </XStack>
             </Pressable>
@@ -225,6 +234,7 @@ export function ConversationList() {
         )}
       </YStack>
       {activeTab === 'calls' && <CallHistoryList />}
+      {activeTab === 'contacts' && <ContactsList />}
       <Text color='red' fontSize='$1'>
         APK version 1.6.0
       </Text>
@@ -254,18 +264,25 @@ type ConversationRowProps = {
 
 function ConversationRow({ conversation, isActive, onSelect }: ConversationRowProps) {
   const { user } = useUserContext();
+  const { contacts } = useContactsContext();
   const { activeConversation, emptiedConversation } = useChatContext();
 
-  const privateConversationMember = conversation.members.find(
-    (member) => member.userId !== user?.id,
-  );
+  const privateConversationMember =
+    conversation.type === 'PRIVATE'
+      ? conversation.members.find((member) => member.userId !== user?.id)
+      : undefined;
 
   const privateConversationUser = conversation.members.find((member) => member.userId === user?.id);
 
+  const contact = privateConversationMember && contacts.get(privateConversationMember.userId);
+  const avatarUrl =
+    privateConversationMember?.avatarUrl === undefined
+      ? contact?.avatarUrl
+      : privateConversationMember.avatarUrl;
   const title =
     conversation.type === 'GROUP'
-      ? conversation?.name
-      : privateConversationMember?.username || 'Usuario Eliminado';
+      ? conversation.name
+      : contactDisplayName(contact, privateConversationMember?.username || 'Usuario Eliminado');
 
   const avatarText = title ? title.slice(0, 2).toUpperCase() : '';
 
@@ -373,6 +390,9 @@ function ConversationRow({ conversation, isActive, onSelect }: ConversationRowPr
     >
       {/* Avatar */}
       <Avatar circular size='$5' backgroundColor='$accent'>
+        {avatarUrl && (
+          <Avatar.Image source={{ uri: avatarUrl }} accessibilityIgnoresInvertColors />
+        )}
         <Avatar.Fallback bg='$accent' items='center' justify='center'>
           <Text fontSize='$3' fontWeight='600' color='white'>
             {avatarText}

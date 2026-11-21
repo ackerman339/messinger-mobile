@@ -27,6 +27,7 @@ function fixture(
   role = 'MEMBER',
   invitation,
   isDeleted,
+  contacts = new Map(),
 ) {
   const requests = [],
     emptied = [],
@@ -44,6 +45,10 @@ function fixture(
     Content: 'Content',
   });
   const dependencies = {
+    './contact-dialog': { ContactDialog: () => null },
+    '@/src/contexts/contacts-context': {
+      useContactsContext: () => ({ status: 'ready', contacts }),
+    },
     './invite-group-dialog': { InviteGroupDialog: () => null },
     './group-management-dialog': { GroupManagementDialog: () => null },
     react: {
@@ -156,4 +161,12 @@ test('group administration options match the current role', () => {
   assert.equal(typeof member.action('Salir del grupo'), 'function');
   assert.equal(member.action('Eliminar grupo'), undefined);
   assert.equal(member.action('Transferir propiedad'), undefined);
+});
+
+test('only private conversations with an unsaved participant offer adding a contact', () => {
+  assert.equal(typeof fixture().action('Agregar como contacto'), 'function');
+  assert.equal(fixture('GROUP').action('Agregar como contacto'), undefined);
+  const contacts = new Map([['bob', { userId: 'bob' }]]);
+  const saved = fixture('PRIVATE', undefined, undefined, undefined, undefined, contacts);
+  assert.equal(saved.action('Agregar como contacto'), undefined);
 });

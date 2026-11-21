@@ -342,6 +342,7 @@ for (const desktop of mobile ? [false] : [false, true]) {
           '@/src/providers/attachment-provider': component(
             'AttachmentProvider',
           ),
+          '@/src/providers/contacts-provider': component('ContactsProvider'),
           '@/src/providers/user-provider': component('UserProvider'),
           '@/src/calls/componentes/call-panel': component('CallPanel'),
           '@/src/group-calls/group-call-provider': component(

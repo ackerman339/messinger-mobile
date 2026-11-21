@@ -10,10 +10,11 @@ import { MessageComposer } from './message-composer';
 
 type NewMessageDialogProps = {
   open: boolean;
+  recipientName?: string;
   onOpenChange: (open: boolean) => void;
 };
 
-export function NewMessageDialog({ open, onOpenChange }: NewMessageDialogProps) {
+export function NewMessageDialog({ open, recipientName, onOpenChange }: NewMessageDialogProps) {
   const { getUserByCode, receiverId, handleReceiverId, unSetCurrentConversation } =
     useChatContext();
 
@@ -95,7 +96,7 @@ export function NewMessageDialog({ open, onOpenChange }: NewMessageDialogProps) 
               borderBottomColor='$border'
             >
               <Dialog.Title fontSize='$4' fontWeight='600' color='$textPrimary'>
-                Nuevo mensaje
+                {recipientName ? `Mensaje para ${recipientName}` : 'Nuevo mensaje'}
               </Dialog.Title>
 
               <Dialog.Close asChild>

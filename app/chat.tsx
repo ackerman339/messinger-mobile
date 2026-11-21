@@ -1,3 +1,4 @@
+import { ContactsProvider } from '@/src/providers/contacts-provider';
 import { GroupCallProvider } from '@/src/group-calls/group-call-provider';
 import { GroupCallPanel } from '@/src/group-calls/group-call-panel';
 import { useEffect, useState } from 'react';
@@ -117,7 +118,9 @@ export default function ChatPage() {
             <AttachmentProvider>
               <PortalProvider>
                 <SafeAreaProvider>
-                  <ChatContent />
+                  <ContactsProvider>
+                    <ChatContent />
+                  </ContactsProvider>
                 </SafeAreaProvider>
                 <CallPanel />
                 <GroupCallPanel />

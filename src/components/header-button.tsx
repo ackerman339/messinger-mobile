@@ -1,3 +1,5 @@
+import { useContactsContext } from '@/src/contexts/contacts-context';
+import { ContactDialog } from './contact-dialog';
 import {
   Eraser,
   MoreVertical,
@@ -19,6 +21,7 @@ import { COLORS } from '@/src/lib/constants';
 
 export function HeaderButton() {
   const { user } = useUserContext();
+  const { contacts, status } = useContactsContext();
   const { activeConversation, handleEmptyChat } = useChatContext();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -26,6 +29,7 @@ export function HeaderButton() {
   const [groupAction, setGroupAction] = useState<
     'delete' | 'transfer' | 'leave' | null
   >(null);
+  const [addContactOpen, setAddContactOpen] = useState(false);
   const pending = useRef(false);
   const groupMember = activeConversation?.members.find(
     (member) => member.userId === user?.id && !member.softDeletedAt,
@@ -220,6 +224,34 @@ export function HeaderButton() {
                 </Button>
               )}
             {isActiveGroup && isOwner && renderGroupAction('transfer')}
+            {activeConversation.type === 'PRIVATE' &&
+              participant &&
+              status === 'ready' &&
+              !contacts.has(participant.userId) && (
+                <Button
+                  unstyled
+                  width='100%'
+                  minH={44}
+                  px='$3'
+                  py='$2'
+                  gap='$3'
+                  flexDirection='row'
+                  items='center'
+                  onPress={() => {
+                    setOpen(false);
+                    setAddContactOpen(true);
+                  }}
+                  accessibilityRole='button'
+                  cursor='pointer'
+                  accessibilityLabel='Agregar como contacto'
+                  pressStyle={{ bg: '$backgroundHover' }}
+                >
+                  <UserPlus size={18} color={COLORS['text-primary']} />
+                  <Text shrink={1} color='$textPrimary' fontSize='$3'>
+                    Agregar como contacto
+                  </Text>
+                </Button>
+              )}
             {activeConversation.type === 'PRIVATE' && participant && (
               <Button
                 unstyled
@@ -275,6 +307,12 @@ export function HeaderButton() {
           </YStack>
         </Popover.Content>
       </Popover>
+      {addContactOpen && activeConversation.type === 'PRIVATE' && (
+        <ContactDialog
+          conversationId={activeConversation.id}
+          onClose={() => setAddContactOpen(false)}
+        />
+      )}
       {groupAction && isActiveGroup && (
         <GroupManagementDialog
           key={activeConversation.id}

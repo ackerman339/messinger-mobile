@@ -5,6 +5,7 @@ import {
   LogOut,
   Menu,
   MessageCircle,
+  Settings,
   Users,
 } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
@@ -14,11 +15,13 @@ import { Button, Popover, Separator, Text, YStack } from 'tamagui';
 
 import { useUserContext } from '@/src/contexts/user-context';
 import { COLORS } from '@/src/lib/constants';
+import { ProfileDialog } from './profile-dialog';
 import { NewMessageDialog } from './new-message-dialog';
 import { CreateGroupDialog } from './create-group-dialog';
 
 export function ChatMenu() {
   const { user, logout } = useUserContext();
+  const [showProfile, setShowProfile] = useState(false);
   const [newMessageOpen, setNewMessageOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [newGroupOpen, setNewGroupOpen] = useState(false);
@@ -111,6 +114,15 @@ export function ChatMenu() {
               />
             )}
 
+            <MenuItem
+              icon={<Settings size={18} color={COLORS['text-primary']} />}
+              label='Ajustes'
+              onPress={() => {
+                setMenuOpen(false);
+                setShowProfile(true);
+              }}
+            />
+
             <Separator my='$1' bg='$border' />
 
             <MenuItem
@@ -123,6 +135,7 @@ export function ChatMenu() {
         </Popover.Content>
       </Popover>
 
+      {showProfile && <ProfileDialog onClose={() => setShowProfile(false)} />}
       <CreateGroupDialog
         open={newGroupOpen}
         onOpenChange={setNewGroupOpen}
@@ -162,6 +175,7 @@ function MenuItem({
       pressStyle={{
         bg: '$backgroundHover',
       }}
+      cursor='pointer'
       onPress={onPress}
       accessibilityRole='button'
       accessibilityLabel={label}

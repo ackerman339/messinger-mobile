@@ -359,6 +359,7 @@ test('pending invitations never mount message history or composer on the chat sc
     '@/src/providers/chat-provider': component('ChatProvider'),
     '@/src/providers/call-provider': component('CallProvider'),
     '@/src/providers/attachment-provider': component('AttachmentProvider'),
+    '@/src/providers/contacts-provider': component('ContactsProvider'),
     '@/src/providers/user-provider': component('UserProvider'),
     '@/src/calls/componentes/call-panel': component('CallPanel'),
     '@/src/group-calls/group-call-provider': component(

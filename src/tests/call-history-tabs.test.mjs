@@ -17,15 +17,37 @@ const code = ts.transpileModule(source, {
     jsx: ts.JsxEmit.ReactJSX,
   },
 }).outputText;
+const headerSource = fs.readFileSync(
+  new URL('../components/chat-header.tsx', import.meta.url),
+  'utf8',
+);
+const headerCode = ts.transpileModule(headerSource, {
+  compilerOptions: {
+    target: ts.ScriptTarget.ES2023,
+    module: ts.ModuleKind.CommonJS,
+    jsx: ts.JsxEmit.ReactJSX,
+  },
+}).outputText;
+
+const contactTypesSource = fs.readFileSync(new URL('../types/contact.ts', import.meta.url), 'utf8');
+const contactTypesCode = ts.transpileModule(contactTypesSource, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS },
+}).outputText;
+const contactTypes = { exports: {} };
+new Function('exports', contactTypesCode)(contactTypes.exports);
+
 function Calls() {
   return React.createElement('section', null, 'calls fixture');
+}
+function Contacts() {
+  return React.createElement('section', null, 'contacts fixture');
 }
 function nodes(node) {
   if (!node || typeof node !== 'object') return [];
   if (Array.isArray(node)) return node.flatMap(nodes);
   return [node, ...nodes(node.props?.children)];
 }
-function fixture() {
+function fixture({ conversations = [], contacts = new Map() } = {}) {
   let selected = 'chats';
   let paginationEnabled;
   const hooks = {
@@ -44,7 +66,7 @@ function fixture() {
     useLayoutEffect() {},
   };
   const context = {
-    conversations: new Map(),
+    conversations: new Map(conversations.map((item) => [item.id, item])),
     activeConversation: null,
     loadingConversations: false,
     hasMoreConversations: true,
@@ -54,9 +76,16 @@ function fixture() {
   };
   function dependency(name) {
     if (name === 'react') return hooks;
+    if (name.endsWith('/group-call-controls')) return { GroupCallButtons: () => null };
+    if (name.endsWith('/call-buttons')) return { CallButtons: () => null };
+    if (name === './header-button') return { HeaderButton: () => null };
+    if (name.includes('/lib/utils')) return {};
+    if (name.includes('contacts-list')) return { ContactsList: Contacts };
     if (name.includes('call-history-list')) return { CallHistoryList: Calls };
     if (name.includes('chat-menu'))
       return { ChatMenu: () => React.createElement('button', null, 'Menu') };
+    if (name.includes('contacts-context')) return { useContactsContext: () => ({ contacts }) };
+    if (name.endsWith('/types/contact')) return contactTypes.exports;
     if (name.includes('chat-context')) return { useChatContext: () => context };
     if (name.includes('user-context'))
       return { useUserContext: () => ({ user: { id: 'alice' } }) };
@@ -75,13 +104,15 @@ function fixture() {
       };
     if (name === 'tamagui')
       return {
+        Avatar: Object.assign(() => null, { Fallback: 'AvatarFallback', Image: 'AvatarImage' }),
+        Button: 'Button',
         Text: 'Text',
         XStack: 'XStack',
         YStack: 'YStack',
         Input: 'Input',
       };
     if (name === 'lucide-react-native')
-      return { MessagesSquare: 'MessagesSquare', Phone: 'Phone' };
+      return { ContactRound: 'ContactRound', MessagesSquare: 'MessagesSquare', Phone: 'Phone' };
     if (name.includes('lib/constants'))
       return { COLORS: { accent: '#54a9eb', 'text-secondary': '#707579' } };
     if (name.startsWith('@')) return {};
@@ -93,18 +124,25 @@ function fixture() {
     module,
     module.exports,
   );
+  const header = { exports: {} };
+  new Function('require', 'module', 'exports', headerCode)(dependency, header, header.exports);
   return {
     render: () => module.exports.ConversationList(),
+    renderHeader(conversation) {
+      context.activeConversation = conversation;
+      return header.exports.ChatHeader();
+    },
     paginationEnabled: () => paginationEnabled,
   };
 }
-test('mobile tabs switch the sidebar between chats and calls', () => {
+test('mobile tabs switch the sidebar between chats, calls and contacts', () => {
   const view = fixture();
   let tree = view.render();
   const tabs = nodes(tree).filter(
     (node) => node.props?.accessibilityRole === 'tab',
   );
-  assert.equal(tabs.length, 2);
+  assert.equal(tabs.length, 3);
+  assert.equal(tabs[2].props.accessibilityLabel, 'Contactos');
   assert.equal(tabs[0].props.accessibilityState.selected, true);
   assert.equal(tabs[1].props.accessibilityLabel, 'Llamadas');
   assert.equal(
@@ -115,6 +153,10 @@ test('mobile tabs switch the sidebar between chats and calls', () => {
   tree = view.render();
   assert.ok(nodes(tree).some((node) => node.type === Calls));
   assert.ok(nodes(tree).some((node) => node.props?.display === 'none'));
+  tabs[2].props.onPress();
+  tree = view.render();
+  assert.ok(nodes(tree).some((node) => node.type === Contacts));
+  assert.ok(!nodes(tree).some((node) => node.type === Calls));
   const chats = nodes(tree).find(
     (node) => node.props?.accessibilityLabel === 'Chats',
   );
@@ -124,4 +166,68 @@ test('mobile tabs switch the sidebar between chats and calls', () => {
     nodes(tree).some((node) => node.type === Calls),
     false,
   );
+});
+
+test('conversation rows use the saved contact name only for private chats', () => {
+  const privateChat = {
+    id: 'private',
+    type: 'PRIVATE',
+    updatedAt: '2026-11-20T12:00:00Z',
+    members: [
+      { userId: 'alice' },
+      { userId: 'bob', username: 'Roberto' },
+    ],
+  };
+  const group = { ...privateChat, id: 'group', type: 'GROUP', name: 'Equipo' };
+  const contacts = new Map([['bob', { name: 'Beto', username: 'Roberto' }]]);
+  const view = fixture({ contacts, conversations: [privateChat, group] });
+
+  function rowText(conversation) {
+    const tree = view.render();
+    const list = nodes(tree).find((node) => node.type === 'FlatList');
+    const row = list.props.renderItem({ item: conversation });
+    return nodes(row.type(row.props)).map((node) => node.props?.children);
+  }
+
+  assert.ok(rowText(privateChat).includes('Beto'));
+  assert.ok(rowText(group).includes('Equipo'));
+  assert.ok(!rowText(group).includes('Beto'));
+  contacts.delete('bob');
+  assert.ok(rowText(privateChat).includes('Roberto'));
+});
+
+
+test('chat rows and headers show the participant image and fall back after removal', () => {
+  const avatarUrl = 'https://r2.example.test/avatars/peer.png';
+  const participant = { userId: 'bob', username: 'Roberto', avatarUrl };
+  const privateChat = {
+    id: 'private',
+    type: 'PRIVATE',
+    updatedAt: '2026-11-20T12:00:00Z',
+    members: [{ userId: 'alice' }, participant],
+  };
+  const group = { ...privateChat, id: 'group', type: 'GROUP', name: 'Equipo' };
+  const contacts = new Map();
+  const view = fixture({ contacts, conversations: [privateChat, group] });
+
+  function renderedRow(conversation) {
+    const tree = view.render();
+    const list = nodes(tree).find((node) => node.type === 'FlatList');
+    const row = list.props.renderItem({ item: conversation });
+    return row.type(row.props);
+  }
+
+  function avatarSrc(tree) {
+    return nodes(tree).find((node) => node.type === 'AvatarImage')?.props.source.uri;
+  }
+
+  assert.equal(avatarSrc(renderedRow(privateChat)), avatarUrl);
+  assert.equal(avatarSrc(view.renderHeader(privateChat)), avatarUrl);
+  assert.equal(avatarSrc(renderedRow(group)), undefined);
+  assert.equal(avatarSrc(view.renderHeader(group)), undefined);
+
+  contacts.set('bob', { avatarUrl });
+  participant.avatarUrl = null;
+  assert.equal(avatarSrc(renderedRow(privateChat)), undefined);
+  assert.equal(avatarSrc(view.renderHeader(privateChat)), undefined);
 });
