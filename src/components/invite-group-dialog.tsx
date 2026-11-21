@@ -1,3 +1,4 @@
+import { GROUP_MEMBER_LIMIT_MESSAGE, MAX_GROUP_MEMBERS } from '@/src/lib/constants';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList } from 'react-native';
 import { Button, Input, Text } from 'tamagui';
@@ -29,6 +30,10 @@ export function InviteGroupDialog({
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [retry, setRetry] = useState(0);
+  const activeMembers = group.members.filter((member) => !member.softDeletedAt).length;
+  const availableSlots = Math.max(0, MAX_GROUP_MEMBERS - activeMembers);
+  const selectionIsFull = selected.length >= availableSlots;
+  const cannotSend = loading || busy || !selected.length || selected.length > availableSlots;
   const pending = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -57,7 +62,7 @@ export function InviteGroupDialog({
     };
   }, [group, user?.id, retry]);
   async function invite() {
-    if (pending.current || !selected.length) return;
+    if (pending.current || cannotSend) return;
     pending.current = true;
     setBusy(true);
     setError('');
@@ -91,6 +96,9 @@ export function InviteGroupDialog({
       title='Invitar personas'
       description={`Selecciona las personas con las que has conversado para invitarlas a ${group.name}.`}
     >
+      <Text color='$textSecondary' fontSize='$3'>
+        {availableSlots ? `${activeMembers}/${MAX_GROUP_MEMBERS} miembros` : GROUP_MEMBER_LIMIT_MESSAGE}
+      </Text>
       <Input
         accessibilityLabel='Buscar personas'
         placeholder='Buscar personas'
@@ -124,7 +132,7 @@ export function InviteGroupDialog({
               <GroupMemberOption
                 name={item.username}
                 checked={invited || selected.includes(item.userId)}
-                disabled={busy || invited}
+                disabled={busy || invited || (selectionIsFull && !selected.includes(item.userId))}
                 status={invited ? 'Enviada' : undefined}
                 onPress={() =>
                   setSelected((previous) =>
@@ -168,8 +176,8 @@ export function InviteGroupDialog({
         height={48}
         bg='$accent'
         color='white'
-        disabled={loading || busy || !selected.length}
-        opacity={loading || busy || !selected.length ? 0.4 : 1}
+        disabled={cannotSend}
+        opacity={cannotSend ? 0.4 : 1}
         onPress={invite}
         accessibilityRole='button'
         accessibilityLabel='Enviar invitaciones'

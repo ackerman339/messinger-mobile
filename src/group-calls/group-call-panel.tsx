@@ -1,5 +1,6 @@
+import { ScaledText } from '@/src/components/scaled-text';
 import { useEffect, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ChevronDown,
@@ -17,7 +18,7 @@ import type { GroupCallView } from './group-call-context';
 import { getLiveKitNative, requestGroupMediaPermission } from './room-platform';
 import { useGroupRoom } from './use-group-room';
 import { useCallPanelVisibility } from '../hooks/use-call-panel-visibility';
-import { COLORS } from '../lib/constants';
+import { COLORS, MAX_GROUP_CALL_PARTICIPANTS } from '../lib/constants';
 
 function ConnectedPanel({
   view,
@@ -44,7 +45,7 @@ function ConnectedPanel({
   const connected = state === ConnectionState.Connected;
   const video = call.media === 'video';
   const status = connected
-    ? `${participants.length} en la llamada`
+    ? `${participants.length}/${MAX_GROUP_CALL_PARTICIPANTS} en la llamada`
     : state === ConnectionState.Reconnecting ||
         state === ConnectionState.SignalReconnecting
       ? 'Reconectando…'
@@ -65,10 +66,10 @@ function ConnectedPanel({
           onPress={() => setMinimized(false)}
         >
           <Users size={20} color={COLORS.accent} />
-          <Text className='flex-1 font-semibold text-text-primary' numberOfLines={1}>
+          <ScaledText className='flex-1 font-semibold text-text-primary' numberOfLines={1}>
             {title} · {status}
-          </Text>
-          <Text className='font-semibold text-accent'>Volver</Text>
+          </ScaledText>
+          <ScaledText className='font-semibold text-accent'>Volver</ScaledText>
         </Pressable>
       )}
       <Modal
@@ -84,15 +85,15 @@ function ConnectedPanel({
         >
           <View className='flex-row items-center gap-3 border-b border-border pb-3'>
             <View className='flex-1'>
-              <Text className='text-lg font-semibold text-text-primary' numberOfLines={1}>
+              <ScaledText fontSize={15.75} lineHeight={24.5} className='font-semibold text-text-primary' numberOfLines={1}>
                 {title}
-              </Text>
-              <Text
-                className='text-sm text-text-secondary'
+              </ScaledText>
+              <ScaledText fontSize={12.25} lineHeight={17.5}
+                className='text-text-secondary'
                 accessibilityLiveRegion='polite'
               >
                 {video ? 'Videollamada grupal' : 'Llamada grupal'} · {status}
-              </Text>
+              </ScaledText>
             </View>
             <Pressable
               accessibilityRole='button'
@@ -123,14 +124,14 @@ function ConnectedPanel({
                           style={{ width: '100%', height: '100%' }}
                         />
                       ) : (
-                        <Text className='mb-6 rounded-full bg-bg-app px-3 py-2 text-lg font-semibold text-accent'>
+                        <ScaledText fontSize={15.75} lineHeight={24.5} className='mb-6 rounded-full bg-bg-app px-3 py-2 font-semibold text-accent'>
                           {name.slice(0, 2).toUpperCase()}
-                        </Text>
+                        </ScaledText>
                       )}
                       <View className='absolute bottom-2 left-2 right-2 flex-row items-center gap-1 rounded bg-black/70 px-2 py-1'>
-                        <Text className='flex-1 text-xs text-white' numberOfLines={1}>
+                        <ScaledText fontSize={10.5} lineHeight={14} className='flex-1 text-white' numberOfLines={1}>
                           {participant.isLocal ? 'Tú' : name}
-                        </Text>
+                        </ScaledText>
                         {!hasMic && (
                           <MicOff
                             size={12}
@@ -145,9 +146,9 @@ function ConnectedPanel({
               )}
           </ScrollView>
           {(mediaError || error || initialMediaError) && (
-            <Text className='mb-2 text-sm text-red-500' accessibilityLiveRegion='polite'>
+            <ScaledText fontSize={12.25} lineHeight={17.5} className='mb-2 text-red-500' accessibilityLiveRegion='polite'>
               {mediaError || error || initialMediaError}
-            </Text>
+            </ScaledText>
           )}
           <View className='flex-row flex-wrap gap-2'>
             <Pressable
@@ -179,7 +180,7 @@ function ConnectedPanel({
               onPress={leave}
             >
               <PhoneOff size={18} color='#ef4444' />
-              <Text className='font-medium text-red-500'>Salir</Text>
+              <ScaledText className='font-medium text-red-500'>Salir</ScaledText>
             </Pressable>
             {canEnd && (
               <Pressable
@@ -201,9 +202,9 @@ function ConnectedPanel({
                   )
                 }
               >
-                <Text className='font-medium text-red-500'>
+                <ScaledText className='font-medium text-red-500'>
                   {ending ? 'Finalizando…' : 'Finalizar para todos'}
-                </Text>
+                </ScaledText>
               </Pressable>
             )}
           </View>
@@ -262,24 +263,24 @@ export function GroupCallPanel() {
         className='flex-1 bg-bg-app px-6'
         style={{ paddingTop: top + 32, paddingBottom: bottom + 24 }}
       >
-        <Text className='text-center text-3xl font-medium text-text-primary'>
+        <ScaledText fontSize={26.25} lineHeight={31.5} className='text-center font-medium text-text-primary'>
           {details.title}
-        </Text>
-        <Text
-          className='mt-2 text-center text-base text-text-secondary'
+        </ScaledText>
+        <ScaledText fontSize={14} lineHeight={21}
+          className='mt-2 text-center text-text-secondary'
           accessibilityLiveRegion='polite'
         >
           {offer || error ? type : `${type} · Conectando…`}
-        </Text>
+        </ScaledText>
         <View className='flex-1 items-center justify-center'>
           <View className='h-32 w-32 items-center justify-center rounded-full bg-accent/20'>
             <Icon size={42} color={COLORS.accent} />
           </View>
         </View>
         {error && (
-          <Text accessibilityRole='alert' className='mb-4 text-center text-danger'>
+          <ScaledText accessibilityRole='alert' className='mb-4 text-center text-danger'>
             {error}
-          </Text>
+          </ScaledText>
         )}
         <View className='flex-row justify-center gap-3'>
           {offer && (
@@ -288,7 +289,7 @@ export function GroupCallPanel() {
               className='rounded-full bg-accent px-5 py-3'
               onPress={acceptIncoming}
             >
-              <Text className='font-semibold text-white'>Aceptar</Text>
+              <ScaledText className='font-semibold text-white'>Aceptar</ScaledText>
             </Pressable>
           )}
           <Pressable
@@ -296,9 +297,9 @@ export function GroupCallPanel() {
             className='rounded-full bg-bg-chat px-5 py-3'
             onPress={dismiss}
           >
-            <Text className='font-medium text-text-primary'>
+            <ScaledText className='font-medium text-text-primary'>
               {offer ? 'Rechazar' : error ? 'Cerrar' : 'Cancelar'}
-            </Text>
+            </ScaledText>
           </Pressable>
         </View>
       </View>

@@ -71,7 +71,7 @@ export default function AuthPage() {
                 borderColor='$border'
                 bg='white'
                 px={12}
-                fontSize={14}
+                fontSize='$3'
                 color='$textPrimary'
                 value={loginKey}
                 onChangeText={setLoginKey}
@@ -94,7 +94,7 @@ export default function AuthPage() {
               width={'100%'}
               bg='$accent'
               px={16}
-              fontSize={14}
+              fontSize='$3'
               fontWeight='600'
               color='white'
               disabled={submitting}

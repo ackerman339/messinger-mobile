@@ -13,7 +13,7 @@ import { useChatContext } from '@/src/contexts/chat-context';
 import { useContactsContext } from '@/src/contexts/contacts-context';
 import { useUserContext } from '@/src/contexts/user-context';
 import { conversationService } from '@/src/services/conversation';
-import { sortConversations } from '@/src/services/conversation-list-state';
+import { useConversationSearch } from '@/src/hooks/use-conversation-search';
 import { contactDisplayName } from '@/src/types/contact';
 
 import { ChatMenu } from './chat-menu';
@@ -38,6 +38,8 @@ export function ConversationList() {
     refreshConversations,
     error,
   } = useChatContext();
+  const { query, setQuery, results: conversationsItems, isSearching } =
+    useConversationSearch(conversations);
 
   /**
    * Prevent multiple pagination requests while
@@ -45,14 +47,12 @@ export function ConversationList() {
    */
   const loadingMoreRef = useRef(false);
 
-  const conversationsItems = sortConversations(conversations.values());
-
   /**
    * Load the next page when the user reaches
    * the end of the conversation list.
    */
   const handleEndReached = useCallback(() => {
-    if (activeTab !== 'chats') return;
+    if (activeTab !== 'chats' || isSearching) return;
     if (loadingConversations) {
       return;
     }
@@ -68,7 +68,7 @@ export function ConversationList() {
     loadingMoreRef.current = true;
 
     loadMoreConversations();
-  }, [activeTab, loadingConversations, hasMoreConversations, loadMoreConversations]);
+  }, [activeTab, isSearching, loadingConversations, hasMoreConversations, loadMoreConversations]);
 
   /**
    * Unlock pagination after the request finishes.
@@ -158,6 +158,8 @@ export function ConversationList() {
             px='$4'
             fontSize='$3'
             color='$textPrimary'
+            value={query}
+            onChangeText={setQuery}
             placeholder='Buscar conversaciones'
             placeholderTextColor='$textSecondary'
             accessibilityLabel='Buscar conversaciones'
@@ -173,7 +175,9 @@ export function ConversationList() {
             </Button>
           </XStack>
         )}
-        {loadingConversations && conversationsItems.length === 0 ? (
+        {isSearching && conversationsItems.length === 0 ? (
+          <ListState label='No se encontraron conversaciones' />
+        ) : loadingConversations && conversationsItems.length === 0 ? (
           <ListState label='Cargando conversaciones...' />
         ) : !loadingConversations && conversationsItems.length === 0 ? (
           <ListState label='No tienes conversaciones aún' />
@@ -385,8 +389,9 @@ function ConversationRow({ conversation, isActive, onSelect }: ConversationRowPr
 
         {unreadMessageCount > 0 && (
           <YStack
-            width={24}
-            height={24}
+            minW={24}
+            minH={24}
+            px='$1'
             bg='$accent'
             items='center'
             justify='center'
@@ -394,7 +399,7 @@ function ConversationRow({ conversation, isActive, onSelect }: ConversationRowPr
               borderRadius: 999,
             }}
           >
-            <Text fontSize={12} fontWeight='700' color='white'>
+            <Text fontSize='$2' fontWeight='700' color='white'>
               {unreadMessageCount}
             </Text>
           </YStack>

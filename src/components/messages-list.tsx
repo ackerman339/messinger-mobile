@@ -27,6 +27,7 @@ import { VideoAttachment } from '@/src/components/attachments/video-attachment';
 import { MessageSelectionBar } from '@/src/components/message-selection-bar';
 import { UploadingIndicator } from '@/src/components/uploading-indicator';
 import { useChatContext } from '@/src/contexts/chat-context';
+import { useContactsContext } from '@/src/contexts/contacts-context';
 import { useUserContext } from '@/src/contexts/user-context';
 import { useCursorPagination } from '@/src/hooks/use-cursor-pagination';
 import { conversationService } from '@/src/services/conversation';
@@ -593,6 +594,7 @@ function MessageBubble({
 }: MessageBubbleProps) {
   const { user } = useUserContext();
   const { activeConversation, conversations } = useChatContext();
+  const { contacts } = useContactsContext();
 
   if (message.type && message.type !== 'MESSAGE') {
     return (
@@ -613,7 +615,8 @@ function MessageBubble({
   const isOwn = message.senderId === user?.id;
   const senderName =
     activeConversation?.type === 'GROUP'
-      ? activeConversation.members
+      ? contacts.get(message.senderId)?.name?.trim() ||
+        activeConversation.members
           .find((member) => member.userId === message.senderId)
           ?.username?.trim() ||
         activeConversation.knownMembers
@@ -686,12 +689,12 @@ function MessageBubble({
                 void Linking.openURL(link).catch(() => Alert.alert('No se pudo abrir el enlace.'));
               }}
             >
-              <Text fontSize='$3' lineHeight={20} color='$accent' textDecorationLine='underline'>
+              <Text fontSize='$3' lineHeight='$3' color='$accent' textDecorationLine='underline'>
                 {link}
               </Text>
             </Pressable>
           ) : (
-            <Text fontSize='$3' lineHeight={20} color='$textPrimary'>
+            <Text fontSize='$3' lineHeight='$3' color='$textPrimary'>
               {message.content}
             </Text>
           )}

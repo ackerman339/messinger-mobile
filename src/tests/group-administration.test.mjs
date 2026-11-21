@@ -265,6 +265,7 @@ test('deleted composers show the notice without any message, attachment or recor
         activeConversation: { ...group(), isDeleted: true },
       }),
     },
+    [prefix + 'contexts/text-size-context']: { useTextSize: () => ({ size: { scale: 1 } }) },
     [prefix + 'hooks/use-voice-recorder']: {
       useVoiceRecorder: () => ({
         isRecording: false,

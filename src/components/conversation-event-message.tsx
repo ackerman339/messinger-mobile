@@ -122,7 +122,7 @@ export function ConversationEventMessage({
             </XStack>
           </YStack>
         </XStack>
-        <Text self='flex-end' mt='$1' color='$textSecondary' fontSize={11}>
+        <Text self='flex-end' mt='$1' color='$textSecondary' fontSize='$1'>
           {format(new Date(message.createdAt), 'dd MMM hh:mm a')}
         </Text>
       </YStack>

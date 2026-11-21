@@ -32,7 +32,7 @@ function AudioNotice({ error, retry }: { error: string; retry: () => void }) {
       px={8} py={4} items='center' justify='center' flexWrap='wrap' gap={8}>
       {error ? (
         <>
-          <Text fontSize={14} color='$textSecondary' accessibilityLiveRegion='polite'>{error}</Text>
+          <Text fontSize='$3' color='$textSecondary' accessibilityLiveRegion='polite'>{error}</Text>
           <Pressable
             accessibilityRole='button'
             onPress={(event) => {
@@ -40,7 +40,7 @@ function AudioNotice({ error, retry }: { error: string; retry: () => void }) {
               retry();
             }}
           >
-            <Text fontSize={14} fontWeight='600' color='#28638e'>Reintentar</Text>
+            <Text fontSize='$3' fontWeight='600' color='#28638e'>Reintentar</Text>
           </Pressable>
         </>
       ) : (
@@ -271,7 +271,7 @@ function DownloadedAudio({ uri, recoverSource }: { uri: string; recoverSource: (
           <Play size={17} color='#fff' fill='#fff' />
         )}
       </Pressable>
-      <Text width={32} shrink={0} fontSize={11} fontVariant={['tabular-nums']} color='$textSecondary'>
+      <Text minW={32} shrink={0} fontSize='$1' numberOfLines={1} fontVariant={['tabular-nums']} color='$textSecondary'>
         {formatTime(timeline.currentTime)}
       </Text>
       <AudioProgress
@@ -280,7 +280,7 @@ function DownloadedAudio({ uri, recoverSource }: { uri: string; recoverSource: (
         disabled={busy}
         onSeek={seekFromControl}
       />
-      <Text width={32} shrink={0} fontSize={11} fontVariant={['tabular-nums']} color='$textSecondary'>
+      <Text minW={32} shrink={0} fontSize='$1' numberOfLines={1} fontVariant={['tabular-nums']} color='$textSecondary'>
         {timeline.duration ? formatTime(timeline.duration) : '–:–'}
       </Text>
     </XStack>

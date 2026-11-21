@@ -1,5 +1,6 @@
+import { ScaledText } from '@/src/components/scaled-text';
 import { Phone, Users, Video } from 'lucide-react-native';
-import { Pressable, Text } from 'react-native';
+import { Pressable } from 'react-native';
 import { COLORS } from '../lib/constants';
 import { useGroupCall } from './group-call-context';
 
@@ -19,7 +20,7 @@ export function GroupCallButtons() {
       onPress={() => open(active.media)}
     >
       <Users size={17} color={COLORS.accent} />
-      <Text className='font-medium text-accent'>Unirse</Text>
+      <ScaledText className='font-medium text-accent'>Unirse</ScaledText>
     </Pressable>
   ) : (
     <>

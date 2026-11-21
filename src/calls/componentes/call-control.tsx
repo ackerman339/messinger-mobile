@@ -1,4 +1,5 @@
-import { Pressable, Text, View } from 'react-native';
+import { ScaledText } from '@/src/components/scaled-text';
+import { Pressable, View } from 'react-native';
 import type { ReactNode } from 'react';
 
 export function CallControl({
@@ -30,7 +31,7 @@ export function CallControl({
       >
         {children}
       </Pressable>
-      <Text className='text-center text-xs text-text-secondary'>{label}</Text>
+      <ScaledText fontSize={10.5} lineHeight={14} className='text-center text-text-secondary'>{label}</ScaledText>
     </View>
   );
 }

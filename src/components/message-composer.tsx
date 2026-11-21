@@ -1,7 +1,9 @@
+import { ScaledText } from '@/src/components/scaled-text';
+import { useTextSize } from '@/src/contexts/text-size-context';
 import { LocationCompose } from './location-compose';
 import { ChevronRight, Smile } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Pressable, Text, TextInput, View } from 'react-native';
+import { Keyboard, Pressable, TextInput, View } from 'react-native';
 import { EmojiPicker } from 'rn-expo-emoji-picker';
 
 import { AttachmentMenu } from '@/src/components/attachment-menu';
@@ -22,6 +24,7 @@ export function MessageComposer() {
   } = useChatContext();
 
   const inputRef = useRef<TextInput>(null);
+  const { size: textSize } = useTextSize();
 
   const [message, setMessage] = useState('');
   const [sendError, setSendError] = useState('');
@@ -176,11 +179,11 @@ export function MessageComposer() {
           borderColor: COLORS.border,
         }}
       >
-        <Text
+        <ScaledText
           style={{ color: COLORS['text-secondary'], textAlign: 'center' }}
         >
           Este grupo fue eliminado
-        </Text>
+        </ScaledText>
       </View>
     );
 
@@ -197,7 +200,7 @@ export function MessageComposer() {
           }}
         />
       )}
-      {sendError ? <Text accessibilityRole='alert' className='pb-2 text-red-600'>{sendError}</Text> : null}
+      {sendError ? <ScaledText accessibilityRole='alert' className='pb-2 text-red-600'>{sendError}</ScaledText> : null}
       {isRecording ? (
         <View style={{ height: 44 }}>
           <VoiceRecorder
@@ -234,7 +237,8 @@ export function MessageComposer() {
             <View className='min-h-11 flex-1 rounded-xl bg-slate-100 px-4 py-2'>
               <TextInput
                 ref={inputRef}
-                className='text-[15px] leading-6 text-text-primary'
+                className='text-text-primary'
+                style={{ fontSize: 15 * textSize.scale, lineHeight: 21 * textSize.scale }}
                 placeholder='Escribe un mensaje'
                 placeholderTextColor={COLORS['text-secondary']}
                 multiline

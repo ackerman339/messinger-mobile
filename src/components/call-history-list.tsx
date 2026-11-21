@@ -241,7 +241,7 @@ export function CallHistoryRow({
         </XStack>
       </YStack>
       <YStack items='flex-end' gap='$2'>
-        <Text fontSize={11} color='$textSecondary'>
+        <Text fontSize='$1' color='$textSecondary'>
           {format(new Date(call.createdAt), 'HH:mm')}
         </Text>
         <Icon

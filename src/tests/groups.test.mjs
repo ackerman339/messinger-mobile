@@ -43,7 +43,7 @@ function load(file, dependencies = {}) {
         'lucide-react-native': { Check: 'Check', Users: 'Users' },
         './group-dialog': { GroupDialog: 'GroupDialog' },
         './group-member-option': { GroupMemberOption: 'GroupMemberOption' },
-        '@/src/lib/constants': { COLORS: {} },
+        '@/src/lib/constants': constants,
         '@/src/hooks/use-message-notifications': {
           useMessageNotifications() {},
         },
@@ -55,6 +55,8 @@ function load(file, dependencies = {}) {
   );
   return module.exports;
 }
+const constants = load('lib/constants.ts');
+
 function service(
   bootstrap = async () => ({ page: [], nextCursor: null }),
 ) {
@@ -237,7 +239,7 @@ test('multi-select sends each selected invitation and preserves failed selection
       groupError: (error) => error.message,
     },
   }).InviteGroupDialog({
-    group: { id: 'g', name: 'Equipo' },
+    group: { id: 'g', name: 'Equipo', members: [] },
     onClose() {},
   });
   const button = nodes(tree)

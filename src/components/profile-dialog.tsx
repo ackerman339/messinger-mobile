@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { Pressable, ScrollView, View } from 'react-native';
+import { useTextSize } from '@/src/contexts/text-size-context';
+import { TEXT_SIZES } from '@/src/lib/text-size';
 import { isAxiosError } from 'axios';
 import { File } from 'expo-file-system';
 import { launchImageLibraryAsync } from 'expo-image-picker';
@@ -29,7 +32,7 @@ export function ProfileDialog({ onClose }: { onClose: () => void }) {
       setError(
         isAxiosError(error) && error.response?.status === 409
           ? 'Ese nombre de usuario ya está en uso.'
-          : 'No se pudo cambiar el nombre de usuario.'
+          : 'No se pudo cambiar el nombre de usuario.',
       );
     } finally {
       setBusy(false);
@@ -95,12 +98,13 @@ export function ProfileDialog({ onClose }: { onClose: () => void }) {
           elevate
           width='90%'
           maxW={420}
+          maxH='90%'
           p='$4'
           bg='$bgApp'
           self='center'
           my='auto'
         >
-          <YStack gap='$3'>
+          <ScrollView keyboardShouldPersistTaps='handled' contentContainerStyle={{ gap: 12 }}>
             <XStack items='center' justify='space-between' gap='$2'>
               <Dialog.Title flex={1} color='$textPrimary' fontWeight='600'>
                 Ajustes de perfil
@@ -117,6 +121,7 @@ export function ProfileDialog({ onClose }: { onClose: () => void }) {
                 </Button>
               </Dialog.Close>
             </XStack>
+            <TextSizeOptions />
             <YStack items='center' gap='$3'>
               <Avatar circular size='$8' accessibilityLabel='Avatar actual'>
                 {user.avatarUrl && (
@@ -232,9 +237,68 @@ export function ProfileDialog({ onClose }: { onClose: () => void }) {
             >
               Guardar nombre
             </Button>
-          </YStack>
+          </ScrollView>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog>
+  );
+}
+
+function TextSizeOptions() {
+  const { size, selectSize } = useTextSize();
+
+  return (
+    <YStack borderBottomWidth={1} borderBottomColor='$border' pb='$3' gap='$1'>
+      <Text fontWeight='600' color='$textPrimary'>
+        Tamaño de texto
+      </Text>
+      <XStack
+        accessibilityRole='radiogroup'
+        accessibilityLabel='Tamaño de texto'
+        flexWrap='wrap'
+        gap='$2'
+      >
+        {TEXT_SIZES.map((option) => {
+          const checked = size.value === option.value;
+          return (
+            <Pressable
+              key={option.value}
+              accessibilityRole='radio'
+              accessibilityLabel={option.label}
+              accessibilityState={{ checked }}
+              onPress={() => selectSize(option)}
+            >
+              <XStack items='center' minH={44} px='$2' gap='$2'>
+                <View
+                  style={{
+                    width: 20,
+                    height: 20,
+                    borderRadius: 10,
+                    borderWidth: 2,
+                    borderColor: checked ? COLORS.accent : COLORS['text-secondary'],
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {checked && (
+                    <View
+                      style={{
+                        width: 10,
+                        height: 10,
+                        borderRadius: 5,
+                        backgroundColor: COLORS.accent,
+                      }}
+                    />
+                  )}
+                </View>
+                <Text color='$textPrimary' fontSize='$3'>
+                  {option.label}
+                </Text>
+              </XStack>
+            </Pressable>
+          );
+        })}
+      </XStack>
+    </YStack>
   );
 }
