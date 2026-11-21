@@ -13,6 +13,7 @@ import {
   AppState,
   Alert,
   FlatList,
+  Linking,
   Pressable,
 } from 'react-native';
 import { Text, XStack, YStack } from 'tamagui';
@@ -621,7 +622,8 @@ function MessageBubble({
         (isOwn ? user?.username?.trim() : undefined) ||
         'Miembro del grupo'
       : null;
-  const isLink = /^https?:\/\/\S+$/.test(message.content.trim());
+  const content = message.content.trim();
+  const link = /^https?:\/\/\S+$/i.test(content) ? content : undefined;
   const messageId = message.messageId || message.id;
   const location = locationUpdate ? mergeLocation(message.location, locationUpdate) : message.location;
 
@@ -675,13 +677,21 @@ function MessageBubble({
               visible={locationVisible}
               onStop={isOwn && !activeConversation?.isDeleted && message.localStatus !== 'FAILED' ? stopLocation : undefined}
             />
-          ) : (
-            <Text
-              fontSize='$3'
-              lineHeight={20}
-              color={isLink ? '$accent' : '$textPrimary'}
-              textDecorationLine={isLink ? 'underline' : 'none'}
+          ) : link ? (
+            <Pressable
+              accessibilityRole='link'
+              style={{ alignSelf: 'flex-start', maxWidth: '100%' }}
+              onPress={(event) => {
+                event.stopPropagation();
+                void Linking.openURL(link).catch(() => Alert.alert('No se pudo abrir el enlace.'));
+              }}
             >
+              <Text fontSize='$3' lineHeight={20} color='$accent' textDecorationLine='underline'>
+                {link}
+              </Text>
+            </Pressable>
+          ) : (
+            <Text fontSize='$3' lineHeight={20} color='$textPrimary'>
               {message.content}
             </Text>
           )}

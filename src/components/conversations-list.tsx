@@ -5,16 +5,16 @@ import { ContactRound, MessagesSquare, Phone } from 'lucide-react-native';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, type ListRenderItem } from 'react-native';
 import { Avatar, Button, Input, Text, XStack, YStack } from 'tamagui';
-import { ContactsList } from './contacts-list';
 import { CallHistoryList } from './call-history-list';
+import { ContactsList } from './contacts-list';
 
 import { wsClient } from '@/src/clients/websocket-client';
 import { useChatContext } from '@/src/contexts/chat-context';
 import { useContactsContext } from '@/src/contexts/contacts-context';
-import { contactDisplayName } from '@/src/types/contact';
 import { useUserContext } from '@/src/contexts/user-context';
-import { sortConversations } from '@/src/services/conversation-list-state';
 import { conversationService } from '@/src/services/conversation';
+import { sortConversations } from '@/src/services/conversation-list-state';
+import { contactDisplayName } from '@/src/types/contact';
 
 import { ChatMenu } from './chat-menu';
 
@@ -165,8 +165,12 @@ export function ConversationList() {
         </YStack>
         {error && (
           <XStack px='$4' gap='$2' items='center' flexWrap='wrap'>
-            <Text accessibilityRole='alert' color='$textSecondary'>{error}</Text>
-            <Button chromeless onPress={refreshConversations}>Reintentar</Button>
+            <Text accessibilityRole='alert' color='$textSecondary'>
+              {error}
+            </Text>
+            <Button chromeless onPress={refreshConversations}>
+              Reintentar
+            </Button>
           </XStack>
         )}
         {loadingConversations && conversationsItems.length === 0 ? (
@@ -210,7 +214,7 @@ export function ConversationList() {
       {activeTab === 'calls' && <CallHistoryList />}
       {activeTab === 'contacts' && <ContactsList />}
       <Text color='red' fontSize='$1'>
-        APK version 1.6.0
+        APK version 1.7 .0
       </Text>
     </YStack>
   );
@@ -328,9 +332,7 @@ function ConversationRow({ conversation, isActive, onSelect }: ConversationRowPr
     >
       {/* Avatar */}
       <Avatar circular size='$5' backgroundColor='$accent'>
-        {avatarUrl && (
-          <Avatar.Image source={{ uri: avatarUrl }} accessibilityIgnoresInvertColors />
-        )}
+        {avatarUrl && <Avatar.Image source={{ uri: avatarUrl }} accessibilityIgnoresInvertColors />}
         <Avatar.Fallback bg='$accent' items='center' justify='center'>
           <Text fontSize='$3' fontWeight='600' color='white'>
             {avatarText}

@@ -110,3 +110,100 @@ test('pressing Descargar exports the local file and waits for the phone save to 
   await setImmediate();
   assert.equal(states[0], 'saved');
 });
+
+function audioDownloadFixture({ existing = false, failTransfer = false, failRecovery = false } = {}) {
+  const events = [];
+  const files = new Map();
+  const path = 'documents/attachments/id.m4a';
+  if (existing) files.set(path, [0]);
+
+  class Directory {
+    constructor(root, name) {
+      this.uri = `${root}/${name}`;
+    }
+    create() {}
+  }
+
+  class File {
+    constructor(directory, name) {
+      this.uri = name ? `${directory.uri}/${name}` : directory;
+      this.name = this.uri.split('/').at(-1);
+      this.parentDirectory = { uri: this.uri.replace(/\/[^/]+$/, ''), create() {} };
+    }
+    get exists() {
+      return files.has(this.uri);
+    }
+    get size() {
+      return files.get(this.uri)?.length;
+    }
+    static async downloadFileAsync(url, destination) {
+      events.push(url);
+      files.set(destination.uri, []);
+      if (failTransfer) throw new Error('R2 transfer failed');
+      files.set(destination.uri, [1]);
+      return destination;
+    }
+    create() {
+      files.set(this.uri, []);
+    }
+    write(bytes) {
+      files.set(this.uri, [...bytes]);
+    }
+    move(target) {
+      assert.equal(target.exists, false);
+      files.set(target.uri, files.get(this.uri));
+      this.delete();
+    }
+    delete() {
+      files.delete(this.uri);
+    }
+  }
+
+  const { AttachmentProvider } = loadComponent('../providers/attachment-provider.tsx', {
+    'expo-file-system': { Directory, File, Paths: { cache: 'cache', document: 'documents' } },
+    react: {
+      useCallback: (callback) => callback,
+      useRef: (current) => ({ current }),
+      useState: (initial) => [initial, () => {}],
+    },
+    '@/src/contexts/attachment-context': { AttachmentContext: { Provider: 'Provider' } },
+    '@/src/services/files': {
+      fileService: {
+        downloadFile: async () => ({ url: 'signed-r2' }),
+        downloadAudioBytes: async () => {
+          events.push('audio-bytes');
+          if (failRecovery) throw new Error('API transfer failed');
+          return Uint8Array.from([2, 3]).buffer;
+        },
+      },
+    },
+  });
+  const context = AttachmentProvider({}).props.value;
+  const download = (audioFallback) => context.downloadAttachment('id', 'note.m4a', {
+    keepForPlayback: true,
+    audioFallback,
+  });
+  return { download, events, files, path };
+}
+
+test('an R2 download failure saves the complete API response for offline playback', async () => {
+  const { download, events, files, path } = audioDownloadFixture({ failTransfer: true });
+  const [first, second] = await Promise.all([download('on-error'), download('on-error')]);
+  assert.equal(first, path);
+  assert.equal(second, path);
+  assert.deepEqual(events, ['signed-r2', 'audio-bytes']);
+  assert.deepEqual([...files], [[path, [2, 3]]]);
+  assert.equal(await download('on-error'), path);
+  assert.deepEqual(events, ['signed-r2', 'audio-bytes']);
+});
+
+test('native recovery replaces a broken cached copy only after receiving new data', async () => {
+  const recovered = audioDownloadFixture({ existing: true });
+  assert.equal(await recovered.download('always'), recovered.path);
+  assert.deepEqual(recovered.events, ['audio-bytes']);
+  assert.deepEqual([...recovered.files], [[recovered.path, [2, 3]]]);
+
+  const failed = audioDownloadFixture({ existing: true, failRecovery: true });
+  await assert.rejects(failed.download('always'), /API transfer failed/);
+  assert.deepEqual([...failed.files], [[failed.path, [0]]]);
+});

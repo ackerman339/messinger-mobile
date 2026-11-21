@@ -32,6 +32,7 @@ function nodes(node) {
 function fixture(ids, messages, activeConversation = { id: 'chat' }) {
   const copied = [],
     deleted = [],
+    opened = [],
     updates = [];
   let stateIndex = 0;
   const react = {
@@ -46,7 +47,9 @@ function fixture(ids, messages, activeConversation = { id: 'chat' }) {
     useMemo: (fn) => fn(),
     useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
   };
-  const generic = new Proxy({}, { get: (_, key) => key });
+  const generic = new Proxy({}, { get: (_, key) =>
+    key === 'Linking' ? { openURL: async (url) => opened.push(url) } : key,
+  });
   const module = { exports: {} };
   new Function('require', 'module', 'exports', code)(
     (name) => {
@@ -101,6 +104,7 @@ function fixture(ids, messages, activeConversation = { id: 'chat' }) {
     bar,
     copied,
     deleted,
+    opened,
     updates,
     select: (id) => {
       const bubble = mobile
@@ -267,4 +271,34 @@ test('private bubbles use the message content without adding a sender label', ()
   const tree = bubble({ message: received, selected: false, onSelect() {} });
   assert.ok(nodes(tree).some((node) => node.props?.children === received.content));
   assert.ok(!nodes(tree).some((node) => node.props?.children === 'Camila'));
+});
+
+
+test('tapping an HTTP or HTTPS link opens it while tapping its bubble selects the message', () => {
+  const f = fixture([], [received]);
+  const selected = [];
+  const urls = ['http://example.test', 'https://example.test/path?term=hola#details'];
+  for (const url of urls) {
+    const tree = f.bubble({
+      message: { ...received, content: `  ${url}  ` },
+      selected: false,
+      onSelect: (id) => selected.push(id),
+    });
+    const bubble = nodes(tree).find((node) => node.type === 'Pressable');
+    const link = nodes(bubble).find((node) => node.props.accessibilityRole === 'link');
+    let stopped = false;
+    link.props.onPress({ stopPropagation() { stopped = true; } });
+    if (!stopped) bubble.props.onPress();
+    assert.equal(stopped, true);
+    assert.deepEqual(selected, []);
+  }
+  assert.deepEqual(f.opened, urls);
+
+  const tree = f.bubble({
+    message: { ...received, content: urls[0] },
+    selected: false,
+    onSelect: (id) => selected.push(id),
+  });
+  nodes(tree).find((node) => node.type === 'Pressable').props.onPress();
+  assert.deepEqual(selected, ['two']);
 });

@@ -6,13 +6,18 @@ export type DownloadState = {
   error: string | null;
 };
 
+export type AttachmentDownloadOptions = {
+  keepForPlayback?: boolean;
+  audioFallback?: 'on-error' | 'always';
+};
+
 export type AttachmentContextValue = {
   getDownloadUrl: (attachmentId: string) => Promise<string>;
   getCachedUrl: (attachmentId: string) => string | undefined;
   downloadAttachment: (
     attachmentId: string,
     fileName: string,
-    options?: { keepForPlayback?: boolean },
+    options?: AttachmentDownloadOptions,
   ) => Promise<string>;
   getLocalUri: (attachmentId: string, fileName: string) => string | undefined;
   getDownloadState: (attachmentId: string) => DownloadState;

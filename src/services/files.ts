@@ -49,6 +49,14 @@ export const fileService = {
     return response.data.result;
   },
 
+  downloadAudioBytes: async (attachmentId: string) => {
+    const response = await httpClient.get<ArrayBuffer>('/download', {
+      params: { attachmentId, format: 'audio-bytes' },
+      responseType: 'arraybuffer',
+    });
+    return response.data;
+  },
+
   downloadFile: async (params: DownloadDto) => {
     const response = await httpClient.get<ApiResponse<DownloadResponse>>('/download', { params });
 
