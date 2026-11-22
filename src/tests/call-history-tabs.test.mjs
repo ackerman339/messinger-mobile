@@ -178,7 +178,7 @@ test('mobile bottom navigation switches between conversations, calls, contacts a
   assert.equal(tree.props.children.at(-1), bar);
   assert.equal(tabs[0].props.style.alignItems, 'center');
   assert.equal(tabs[0].props.children[0].props.children[0].type, 'MessagesSquare');
-  assert.equal(tabs[0].props.children[1].props.children, 'Conversaciones');
+  assert.equal(tabs[0].props.children[1].props.children, 'Chats');
   assert.equal(tabs[2].props.accessibilityLabel, 'Contactos');
   assert.equal(tabs[0].props.accessibilityState.selected, true);
   assert.equal(tabs[1].props.accessibilityLabel, 'Llamadas');
@@ -199,7 +199,7 @@ test('mobile bottom navigation switches between conversations, calls, contacts a
   assert.ok(nodes(tree).some((node) => node.type === Statuses));
   assert.ok(!nodes(tree).some((node) => node.type === Contacts));
   const chats = nodes(tree).find(
-    (node) => node.props?.accessibilityLabel === 'Conversaciones',
+    (node) => node.props?.accessibilityLabel === 'Chats',
   );
   chats.props.onPress();
   tree = view.render();

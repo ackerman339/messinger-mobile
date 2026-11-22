@@ -102,6 +102,7 @@ function fixture(ids, messages, activeConversation = { id: 'chat' }, contacts = 
     (node) => node.type === 'MessageSelectionBar',
   )?.props;
   return {
+    tree,
     bar,
     copied,
     deleted,
@@ -332,4 +333,20 @@ test('the mobile bubble exposes the reply gesture for a confirmed message', () =
   gesture.props.onReply();
   assert.equal(replies[0].id, 'two');
   assert.notEqual(bubble({ ...args, message: { ...received, localStatus: 'PENDING' } }).type, 'SwipeToReply');
+});
+
+test('long histories keep all messages pageable with a small native render window', () => {
+  const messages = Array.from({ length: 1200 }, (_, i) => ({
+    ...received, id: `message-${i}`, messageId: `message-${i}`,
+    attachments: [{ id: `photo-${i}`, contentType: 'image/jpeg', fileName: 'photo.jpg' }],
+  }));
+  const f = fixture([], messages);
+  const list = nodes(f.tree).find((node) => node.type === 'FlatList');
+  assert.equal(list.props.data.length, 1200);
+  assert.equal(list.props.windowSize, 5);
+  assert.equal(list.props.initialNumToRender, 8);
+  assert.equal(typeof list.props.onStartReached, 'function');
+  assert.equal(list.props.renderItem({ item: messages[0] }).props.mediaVisible, false);
+  const bubble = f.bubble({ message: received, selected: false, onSelect() {} });
+  assert.ok(!nodes(bubble).some((node) => node.props?.elevation));
 });

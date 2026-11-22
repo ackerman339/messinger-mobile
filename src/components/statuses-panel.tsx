@@ -1,15 +1,28 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { File } from 'expo-file-system';
-import { launchImageLibraryAsync } from 'expo-image-picker';
+import {
+  launchImageLibraryAsync,
+  UIImagePickerPreferredAssetRepresentationMode,
+} from 'expo-image-picker';
 import { useVideoPlayer, VideoView, type VideoPlayerStatus } from 'expo-video';
-import { ChevronLeft, ChevronRight, CirclePlus, Eye, Trash2, X } from 'lucide-react-native';
-import { Image, Modal, Pressable, ScrollView, View } from 'react-native';
+import {
+  ChevronLeft,
+  ChevronRight,
+  CirclePlus,
+  Eye,
+  Film,
+  ImagePlus,
+  Send,
+  Trash2,
+  X,
+} from 'lucide-react-native';
+import { ActivityIndicator, Image, Modal, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Avatar, Button, Input, Text, XStack, YStack } from 'tamagui';
 import { useStatusViewers, type StatusGroup, type useStatuses } from '@/src/hooks/use-statuses';
 import { statusProgress, useTimedStatusProgress } from '@/src/hooks/use-status-playback';
 import { COLORS } from '@/src/lib/constants';
-import { STATUS_MEDIA_TYPES, statusDuration } from '@/src/services/statuses';
+import { STATUS_MEDIA_TYPES, statusDuration, type StatusMedia } from '@/src/services/statuses';
 import type { LocalFile } from '@/src/types/file';
 import { GroupDialog } from './group-dialog';
 
@@ -145,12 +158,15 @@ function PublishStatus({ feed, onClose }: { feed: Feed; onClose: () => void }) {
       const result = await launchImageLibraryAsync({
         mediaTypes: ['images', 'videos'],
         quality: 0.85,
+        preferredAssetRepresentationMode: UIImagePickerPreferredAssetRepresentationMode.Compatible,
       });
       if (result.canceled) return;
       const asset = result.assets[0];
       const localFile = new File(asset.uri);
-      const type = asset.mimeType || localFile.type;
-      if (!STATUS_MEDIA_TYPES.some((supported) => supported === type)) {
+      const type = [localFile.type, asset.mimeType]
+        .map((value) => value?.toLowerCase())
+        .find((value) => STATUS_MEDIA_TYPES.some((supported) => supported === value));
+      if (!type) {
         setError('Selecciona una foto o un video en un formato compatible.');
         return;
       }
@@ -170,6 +186,9 @@ function PublishStatus({ feed, onClose }: { feed: Feed; onClose: () => void }) {
     if (await feed.publish(text, file)) onClose();
   }
 
+  const busy = feed.busy;
+  const canPublish = !busy && (!!text.trim() || !!file);
+
   return (
     <GroupDialog
       open
@@ -178,58 +197,142 @@ function PublishStatus({ feed, onClose }: { feed: Feed; onClose: () => void }) {
       busy={feed.busy}
       onClose={onClose}
     >
-      <Input
-        multiline
-        minH={96}
-        accessibilityLabel='Texto del estado'
-        placeholder='Escribe un estado'
-        value={text}
-        onChangeText={setText}
-        disabled={feed.busy}
-        maxLength={700}
-      />
-      <Button chromeless onPress={() => void chooseMedia()} disabled={feed.busy}>
-        Elegir foto o video
-      </Button>
-      {file && (
-        <XStack items='center' justify='space-between' gap='$2'>
-          <Text flex={1} numberOfLines={1} color='$textSecondary'>
-            {file.name}
-          </Text>
-          <Button
-            chromeless
-            circular
-            size='$3'
-            onPress={() => setFile(undefined)}
-            accessibilityLabel='Quitar archivo'
-            disabled={feed.busy}
+      <ScrollView keyboardShouldPersistTaps='handled' style={{ flexShrink: 1 }}>
+        <YStack gap='$3'>
+          <YStack gap='$1'>
+            <Text fontSize='$2' fontWeight='600' color='$textPrimary'>
+              Texto
+            </Text>
+            <YStack rounded={12} bg='#f5f8fc' borderWidth={1} borderColor='$border'>
+              <Input
+                multiline
+                unstyled
+                minH={96}
+                maxH={160}
+                px='$3'
+                py='$2'
+                fontSize='$3'
+                textAlignVertical='top'
+                accessibilityLabel='Texto del estado'
+                placeholder='Escribe un estado'
+                placeholderTextColor='$textSecondary'
+                color='$textPrimary'
+                value={text}
+                onChangeText={setText}
+                disabled={busy}
+                maxLength={700}
+              />
+              <Text self='flex-end' px='$3' pb='$2' fontSize='$2' color='$textSecondary'>
+                {text.length}/700
+              </Text>
+            </YStack>
+          </YStack>
+
+          <XStack
+            items='center'
+            gap='$2'
+            rounded={12}
+            px='$2'
+            py='$2'
+            borderWidth={1}
+            borderColor={file ? '$border' : '#82b3d9'}
+            borderStyle={file ? 'solid' : 'dashed'}
+            bg={file ? '$bgApp' : '#f2f8fd'}
           >
-            <X size={20} color={COLORS['text-secondary']} />
+            <Pressable
+              accessibilityRole='button'
+              accessibilityLabel={file ? 'Cambiar foto o video' : 'Elegir foto o video'}
+              disabled={busy}
+              onPress={() => void chooseMedia()}
+              style={{ flex: 1, minHeight: 48 }}
+            >
+              <XStack items='center' gap='$2' flex={1}>
+                <YStack
+                  width={44}
+                  height={44}
+                  rounded={10}
+                  overflow='hidden'
+                  bg='#dceefa'
+                  items='center'
+                  justify='center'
+                >
+                  {file?.type.startsWith('image/') ? (
+                    <Image
+                      source={{ uri: file.uri }}
+                      resizeMode='cover'
+                      resizeMethod='resize'
+                      style={{ width: 44, height: 44 }}
+                    />
+                  ) : file ? (
+                    <Film size={21} color='#22679b' />
+                  ) : (
+                    <ImagePlus size={21} color='#22679b' />
+                  )}
+                </YStack>
+                <YStack flex={1} minW={0}>
+                  <Text color='$textPrimary' fontWeight='600' numberOfLines={1}>
+                    {file?.name ?? 'Añadir foto o video'}
+                  </Text>
+                  {file && (
+                    <Text fontSize='$2' color='$textSecondary'>
+                      Toca para cambiarlo
+                    </Text>
+                  )}
+                </YStack>
+              </XStack>
+            </Pressable>
+            {file && (
+              <Button
+                chromeless
+                circular
+                size='$3'
+                accessibilityLabel='Quitar archivo'
+                onPress={() => setFile(undefined)}
+                disabled={busy}
+              >
+                <X size={20} color={COLORS['text-secondary']} />
+              </Button>
+            )}
+          </XStack>
+
+          {!!(error || feed.mutationError) && (
+            <Text accessibilityRole='alert' color='$red10'>
+              {error || feed.mutationError}
+            </Text>
+          )}
+
+          <Button
+            minH={48}
+            rounded={12}
+            bg='#22679b'
+            color='white'
+            fontWeight='600'
+            opacity={canPublish || busy ? 1 : 0.5}
+            icon={busy ? <ActivityIndicator color='white' /> : <Send size={17} color='white' />}
+            accessibilityState={{ busy, disabled: !canPublish }}
+            onPress={() => void publish()}
+            disabled={!canPublish}
+          >
+            {busy ? 'Publicando…' : 'Publicar'}
           </Button>
-        </XStack>
-      )}
-      {!!(error || feed.mutationError) && (
-        <Text accessibilityRole='alert' color='$red10'>
-          {error || feed.mutationError}
-        </Text>
-      )}
-      <Button onPress={() => void publish()} disabled={feed.busy || (!text.trim() && !file)}>
-        {feed.busy ? 'Publicando…' : 'Publicar'}
-      </Button>
+        </YStack>
+      </ScrollView>
     </GroupDialog>
   );
 }
 
 type StatusVideoProps = {
   url: string;
+  headers?: StatusMedia['headers'];
   onProgress: (value: number) => void;
   onEnd: () => void;
   onError: () => void;
 };
 
-function StatusVideo({ url, onProgress, onEnd, onError }: StatusVideoProps) {
-  const player = useVideoPlayer(url, (instance) => {
+function StatusVideo({ url, headers, onProgress, onEnd, onError }: StatusVideoProps) {
+  const player = useVideoPlayer({ uri: url, headers, contentType: 'progressive' }, (instance) => {
     instance.timeUpdateEventInterval = 0.1;
+    instance.bufferOptions = { preferredForwardBufferDuration: 8, minBufferForPlayback: 1 };
   });
 
   useEffect(() => {
@@ -290,10 +393,11 @@ function TimedStatusProgress({
 function StatusViewer({ feed }: { feed: Feed }) {
   const [imageLoaded, setImageLoaded] = useState('');
   const [failedMedia, setFailedMedia] = useState('');
+  const automaticallyRetried = useRef('');
   const [paused, setPaused] = useState(false);
   const [videoProgress, setVideoProgress] = useState(0);
   const [viewersId, setViewersId] = useState('');
-  const { current, currentGroup, mediaUrl, step } = feed;
+  const { current, currentGroup, media, retryMedia: loadMediaAgain, step } = feed;
   const showViewers = feed.isOwn && !!current && current.id === viewersId;
   const viewers = useStatusViewers(showViewers ? viewersId : undefined);
   const video = current?.contentType?.startsWith('video/');
@@ -308,6 +412,7 @@ function StatusViewer({ feed }: { feed: Feed }) {
       setPaused(false);
       setImageLoaded('');
       setFailedMedia('');
+      automaticallyRetried.current = '';
       setVideoProgress(0);
       step(offset);
     },
@@ -316,9 +421,21 @@ function StatusViewer({ feed }: { feed: Feed }) {
   const advance = useCallback(() => {
     if (canPlay) move(1);
   }, [canPlay, move]);
-  const failVideo = useCallback(() => {
-    if (currentId) setFailedMedia(currentId);
-  }, [currentId]);
+  const retryMedia = useCallback(() => {
+    setImageLoaded('');
+    setFailedMedia('');
+    setVideoProgress(0);
+    loadMediaAgain();
+  }, [loadMediaAgain]);
+  const handleMediaError = useCallback(() => {
+    if (!currentId) return;
+    if (automaticallyRetried.current !== currentId) {
+      automaticallyRetried.current = currentId;
+      retryMedia();
+      return;
+    }
+    setFailedMedia(currentId);
+  }, [currentId, retryMedia]);
 
   function toggleViewers() {
     if (video) setVideoProgress(0);
@@ -397,28 +514,34 @@ function StatusViewer({ feed }: { feed: Feed }) {
           <YStack flex={1} minH={0} items='center' justify='center'>
             {current.contentType &&
               (feed.mediaError || failedMedia === current.id ? (
-                <Text color='white' accessibilityRole='alert'>
-                  No se pudo cargar el archivo del estado.
-                </Text>
-              ) : !mediaUrl ? (
+                <YStack items='center' gap='$2'>
+                  <Text color='white' accessibilityRole='alert'>
+                    No se pudo cargar el archivo del estado.
+                  </Text>
+                  <ViewerButton label='Reintentar carga' onPress={retryMedia}>
+                    <Text color='white'>Reintentar</Text>
+                  </ViewerButton>
+                </YStack>
+              ) : !media ? (
                 <Text color='white'>Cargando…</Text>
               ) : video ? (
                 <StatusVideo
                   key={current.id}
-                  url={mediaUrl}
+                  url={media.uri}
+                  headers={media.headers}
                   onProgress={setVideoProgress}
                   onEnd={advance}
-                  onError={failVideo}
+                  onError={handleMediaError}
                 />
               ) : (
                 <Image
                   key={current.id}
-                  source={{ uri: mediaUrl }}
+                  source={media}
                   style={{ flex: 1, width: '100%' }}
                   resizeMode='contain'
                   accessibilityLabel='Foto del estado'
                   onLoad={() => setImageLoaded(current.id)}
-                  onError={() => setFailedMedia(current.id)}
+                  onError={handleMediaError}
                 />
               ))}
             {!!current.text && (

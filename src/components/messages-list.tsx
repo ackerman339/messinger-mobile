@@ -45,7 +45,7 @@ import type { ListRenderItem, ViewToken } from 'react-native';
 
 const PAGE_SIZE = 20;
 const INITIAL_SCROLL_DELAY = 500;
-const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 5 };
+const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 5, minimumViewTime: 120 };
 
 export function MessageList() {
   const { user } = useUserContext();
@@ -116,7 +116,7 @@ export function MessageList() {
   const isFocused = useIsFocused();
   const focused = useRef(isFocused);
   const visible = useRef<ViewToken<Message>[]>([]);
-  const [visibleLocations, setVisibleLocations] = useState<ReadonlySet<string>>(() => new Set());
+  const [visibleMedia, setVisibleMedia] = useState<ReadonlySet<string>>(() => new Set());
   const markVisibleRead = useCallback(() => {
     if (!focused.current || AppState.currentState !== 'active') return;
     for (const { item, isViewable } of visible.current) {
@@ -125,13 +125,26 @@ export function MessageList() {
       }
     }
   }, [conversationId]);
-  const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: ViewToken<Message>[] }) => {
-    visible.current = viewableItems;
-    const next = new Set(viewableItems.filter(({ isViewable, item }) => isViewable && item.location)
-      .map(({ item }) => item.messageId || item.id));
-    setVisibleLocations((previous) => previous.size === next.size && [...next].every((id) => previous.has(id)) ? previous : next);
-    markVisibleRead();
-  }, [markVisibleRead]);
+  const onViewableItemsChanged = useCallback(
+    ({ viewableItems }: { viewableItems: ViewToken<Message>[] }) => {
+      visible.current = viewableItems;
+      const next = new Set(
+        viewableItems
+          .filter(
+            ({ isViewable, item }) =>
+              isViewable &&
+              (item.location ||
+                item.attachments?.some(({ contentType }) => contentType.startsWith('image/'))),
+          )
+          .map(({ item }) => item.messageId || item.id),
+      );
+      setVisibleMedia((previous) =>
+        previous.size === next.size && [...next].every((id) => previous.has(id)) ? previous : next,
+      );
+      markVisibleRead();
+    },
+    [markVisibleRead],
+  );
   useEffect(() => {
     focused.current = isFocused && !activeConversation?.isDeleted;
     markVisibleRead();
@@ -484,7 +497,7 @@ export function MessageList() {
         <MessageBubble
           message={item}
           locationUpdate={locations?.get(messageId)}
-          locationVisible={visibleLocations?.has(messageId) ?? false}
+          mediaVisible={visibleMedia?.has(messageId) ?? false}
           status={item.localStatus ?? getDeliveryStatus(item.deliveries ?? [], updates.get(messageId))}
           selected={selectedMessageIds.includes(messageId)}
           onSelect={toggleMessageSelection}
@@ -492,7 +505,7 @@ export function MessageList() {
         />
       );
     },
-    [activeConversation?.isDeleted, locations, selectedMessageIds, setReplyTarget, toggleMessageSelection, updates, visibleLocations],
+    [activeConversation?.isDeleted, locations, selectedMessageIds, setReplyTarget, toggleMessageSelection, updates, visibleMedia],
   );
 
   const keyExtractor = useCallback(
@@ -546,6 +559,9 @@ export function MessageList() {
         data={messages}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={5}
         viewabilityConfig={VIEWABILITY_CONFIG}
         onViewableItemsChanged={onViewableItemsChanged}
         onStartReached={handleStartReached}
@@ -577,7 +593,7 @@ export function MessageList() {
 
 type MessageBubbleProps = {
   locationUpdate?: LocationState;
-  locationVisible?: boolean;
+  mediaVisible?: boolean;
   status: React.ComponentProps<typeof MessageDeliveryIcon>['status'];
   message: Message;
   selected: boolean;
@@ -588,7 +604,7 @@ type MessageBubbleProps = {
 function MessageBubble({
   message,
   locationUpdate,
-  locationVisible = false,
+  mediaVisible = true,
   status,
   selected,
   onSelect,
@@ -670,7 +686,6 @@ function MessageBubble({
           borderBottomLeftRadius={isOwn ? '$3' : '$1'}
           px='$3'
           py='$2'
-          elevation='$1'
           borderWidth={selected ? 2 : 0}
           borderColor={selected ? '$accent' : 'transparent'}
         >
@@ -685,7 +700,7 @@ function MessageBubble({
             <LocationContent
               location={location}
               pending={message.localStatus === 'PENDING'}
-              visible={locationVisible}
+              visible={mediaVisible}
               onStop={isOwn && !activeConversation?.isDeleted && message.localStatus !== 'FAILED' ? stopLocation : undefined}
             />
           ) : link ? (
@@ -715,6 +730,7 @@ function MessageBubble({
                 <MessageAttachment
                   key={attachment.id}
                   attachment={attachment}
+                  visible={mediaVisible}
                   isVoiceMessage={
                     message.attachments.length === 1 &&
                     message.content?.trim().toLowerCase() === 'nota de voz'
@@ -744,9 +760,10 @@ function MessageBubble({
 type MessageAttachmentProps = {
   attachment: Message['attachments'][number];
   isVoiceMessage: boolean;
+  visible: boolean;
 };
 
-function MessageAttachment({ attachment, isVoiceMessage }: MessageAttachmentProps) {
+function MessageAttachment({ attachment, isVoiceMessage, visible }: MessageAttachmentProps) {
   const { contentType, id, fileName } = attachment;
   const isAudio = contentType.startsWith('audio/');
   // Recorded voice messages have a fixed caption and a generated filename.
@@ -756,7 +773,7 @@ function MessageAttachment({ attachment, isVoiceMessage }: MessageAttachmentProp
 
   let preview;
   if (contentType.startsWith('image/')) {
-    preview = <ImageAttachment attachmentId={id} fileName={fileName} />;
+    preview = <ImageAttachment attachmentId={id} fileName={fileName} visible={visible} />;
   } else if (contentType.startsWith('video/')) {
     preview = <VideoAttachment attachmentId={id} fileName={fileName} />;
   } else if (isAudio) {

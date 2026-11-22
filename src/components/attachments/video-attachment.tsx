@@ -1,8 +1,9 @@
-import { useVideoPlayer, VideoView } from 'expo-video';
-import { Play } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable } from 'react-native';
-import { YStack } from 'tamagui';
+import { useVideoPlayer, VideoView, type VideoPlayerStatus } from 'expo-video';
+import { Play, X } from 'lucide-react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Modal, Pressable } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Text, YStack } from 'tamagui';
 
 import { useAttachmentContext } from '@/src/contexts/attachment-context';
 
@@ -12,147 +13,114 @@ type VideoAttachmentProps = {
 };
 
 export function VideoAttachment({ attachmentId, fileName }: VideoAttachmentProps) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      <Pressable
+        accessibilityRole='button'
+        accessibilityLabel={`Reproducir video ${fileName}`}
+        onPress={(event) => {
+          event.stopPropagation();
+          setOpen(true);
+        }}
+      >
+        <YStack
+          width={240}
+          height={160}
+          rounded={8}
+          bg='#172136'
+          gap='$2'
+          px='$2'
+          items='center'
+          justify='center'
+        >
+          <Play size={28} color='white' fill='white' />
+          <Text fontSize='$2' color='white' numberOfLines={1}>
+            {fileName}
+          </Text>
+        </YStack>
+      </Pressable>
+      {open && (
+        <VideoViewer
+          attachmentId={attachmentId}
+          fileName={fileName}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
+function VideoViewer({
+  attachmentId,
+  fileName,
+  onClose,
+}: VideoAttachmentProps & { onClose: () => void }) {
   const { getDownloadUrl, getLocalUri } = useAttachmentContext();
+  const [source, setSource] = useState(() => getLocalUri(attachmentId, fileName));
+  const [failed, setFailed] = useState(false);
+  const showPlaybackError = useCallback(() => setFailed(true), []);
 
-  const localUri = getLocalUri(attachmentId, fileName);
-
-  const [uri, setUri] = useState<string | null>(localUri ?? null);
-
-  const videoRef = useRef<VideoView>(null);
-
-  /**
-   * Synchronize the player with the
-   * locally downloaded file.
-   */
   useEffect(() => {
-    if (!localUri) {
-      return;
-    }
-
-    setUri(localUri);
-  }, [localUri]);
-
-  /**
-   * Load the remote URL used for the
-   * video preview when no local file exists.
-   */
-  useEffect(() => {
-    if (localUri) {
-      return;
-    }
-
+    if (source) return;
     let cancelled = false;
-
-    async function loadPreviewUrl() {
-      try {
-        const url = await getDownloadUrl(attachmentId);
-
-        if (cancelled) {
-          return;
-        }
-
-        setUri(url);
-      } catch (error) {
-        console.error('[VideoAttachment] Failed to load preview URL', error);
-      }
-    }
-
-    loadPreviewUrl();
-
+    void getDownloadUrl(attachmentId).then(
+      (uri) => {
+        if (!cancelled) setSource(uri);
+      },
+      () => {
+        if (!cancelled) setFailed(true);
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [attachmentId, localUri, getDownloadUrl]);
-
-  /**
-   * Open the native fullscreen video player.
-   */
-  const handleOpenFullscreen = async () => {
-    try {
-      await videoRef.current?.enterFullscreen();
-    } catch (error) {
-      console.error('[VideoAttachment] Failed to enter fullscreen', error);
-    }
-  };
-
-  const player = useVideoPlayer(
-    uri
-      ? {
-          uri,
-          contentType: 'progressive',
-        }
-      : null,
-    (player) => {
-      player.loop = false;
-    },
-  );
-
-  if (!uri) {
-    return (
-      <YStack
-        width={240}
-        height={160}
-        items='center'
-        justify='center'
-        bg='$bgApp'
-        style={{
-          borderRadius: 8,
-          overflow: 'hidden',
-        }}
-      >
-        <ActivityIndicator />
-      </YStack>
-    );
-  }
+  }, [attachmentId, getDownloadUrl, source]);
 
   return (
-    <YStack width={240} gap='$2'>
-      <YStack
-        width={240}
-        height={160}
-        position='relative'
-        style={{
-          borderRadius: 8,
-          overflow: 'hidden',
-        }}
-      >
-        <VideoView
-          ref={videoRef}
-          player={player}
-          nativeControls={false}
-          contentFit='contain'
-          style={{
-            width: '100%',
-            height: '100%',
-          }}
-        />
-
+    <Modal visible animationType='fade' onRequestClose={onClose}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: 'black' }}>
+        <YStack flex={1} justify='center'>
+          {failed ? (
+            <Text text='center' color='white' accessibilityRole='alert'>
+              No se pudo cargar el video.
+            </Text>
+          ) : source ? (
+            <VideoPlayback uri={source} onError={showPlaybackError} />
+          ) : (
+            <ActivityIndicator accessibilityLabel='Cargando video' color='white' />
+          )}
+        </YStack>
         <Pressable
-          onPress={handleOpenFullscreen}
-          style={{
-            position: 'absolute',
-            top: 0,
-            right: 0,
-            bottom: 0,
-            left: 0,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
+          accessibilityRole='button'
+          accessibilityLabel='Cerrar video'
+          onPress={onClose}
+          style={{ alignSelf: 'flex-end', padding: 14 }}
         >
-          <YStack
-            width={48}
-            height={48}
-            items='center'
-            justify='center'
-            bg='rgba(0, 0, 0, 0.65)'
-            style={{
-              borderRadius: 24,
-            }}
-          >
-            <Play size={24} color='white' fill='white' />
-          </YStack>
+          <X size={28} color='white' />
         </Pressable>
-      </YStack>
-    </YStack>
+      </SafeAreaView>
+    </Modal>
   );
+}
+
+function VideoPlayback({ uri, onError }: { uri: string; onError: () => void }) {
+  const player = useVideoPlayer({ uri, contentType: 'progressive' });
+
+  useEffect(() => {
+    let started = false;
+    function handleStatus(status: VideoPlayerStatus) {
+      if (status === 'error') onError();
+      if (!started && status === 'readyToPlay') {
+        started = true;
+        player.play();
+      }
+    }
+    const listener = player.addListener('statusChange', ({ status }) => handleStatus(status));
+    handleStatus(player.status);
+    return () => listener.remove();
+  }, [onError, player]);
+
+  return <VideoView player={player} nativeControls contentFit='contain' style={{ flex: 1 }} />;
 }

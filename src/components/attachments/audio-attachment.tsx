@@ -50,16 +50,54 @@ function AudioNotice({ error, retry }: { error: string; retry: () => void }) {
   );
 }
 
-export function AudioAttachment({ attachmentId, fileName, isVoiceNote }: AudioAttachmentProps) {
+export function AudioAttachment(props: AudioAttachmentProps) {
+  const [activated, setActivated] = useState(false);
+
+  if (activated) return <ActivatedAudioAttachment {...props} />;
+
+  return (
+    <XStack
+      width={playerWidth}
+      maxW='100%'
+      height={48}
+      rounded={8}
+      bg='#f1f5f9'
+      px={8}
+      items='center'
+      gap={8}
+    >
+      <Pressable
+        accessibilityRole='button'
+        accessibilityLabel='Reproducir audio'
+        style={styles.playButton}
+        onPress={(event) => {
+          event.stopPropagation();
+          setActivated(true);
+        }}
+      >
+        <Play size={17} color='#fff' fill='#fff' />
+      </Pressable>
+      <Text fontSize='$2' color='$textSecondary' numberOfLines={1} flex={1}>
+        {props.isVoiceNote ? 'Nota de voz' : props.fileName}
+      </Text>
+    </XStack>
+  );
+}
+
+function ActivatedAudioAttachment({ attachmentId, fileName, isVoiceNote }: AudioAttachmentProps) {
   const { downloadAttachment, getLocalUri } = useAttachmentContext();
   const [audioUri, setAudioUri] = useState(() => getLocalUri(attachmentId, fileName));
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);
 
-  const recoverSource = useCallback(() => downloadAttachment(attachmentId, fileName, {
-    keepForPlayback: isVoiceNote,
-    audioFallback: 'always',
-  }), [attachmentId, downloadAttachment, fileName, isVoiceNote]);
+  const recoverSource = useCallback(
+    () =>
+      downloadAttachment(attachmentId, fileName, {
+        keepForPlayback: isVoiceNote,
+        audioFallback: 'always',
+      }),
+    [attachmentId, downloadAttachment, fileName, isVoiceNote],
+  );
 
   useEffect(() => {
     const localUri = getLocalUri(attachmentId, fileName);
@@ -70,11 +108,14 @@ export function AudioAttachment({ attachmentId, fileName, isVoiceNote }: AudioAt
     void downloadAttachment(attachmentId, fileName, {
       keepForPlayback: isVoiceNote,
       audioFallback: 'on-error',
-    }).then((uri) => {
-      if (!cancelled) setAudioUri(uri);
-    }, () => {
-      if (!cancelled) setLoadError('No se pudo cargar el audio');
-    });
+    }).then(
+      (uri) => {
+        if (!cancelled) setAudioUri(uri);
+      },
+      () => {
+        if (!cancelled) setLoadError('No se pudo cargar el audio');
+      },
+    );
 
     return () => {
       cancelled = true;
@@ -82,13 +123,18 @@ export function AudioAttachment({ attachmentId, fileName, isVoiceNote }: AudioAt
   }, [attachmentId, attempt, downloadAttachment, fileName, getLocalUri, isVoiceNote]);
 
   if (!audioUri) {
-    return <AudioNotice error={loadError} retry={() => {
-      setLoadError('');
-      setAttempt((previous) => previous + 1);
-    }} />;
+    return (
+      <AudioNotice
+        error={loadError}
+        retry={() => {
+          setLoadError('');
+          setAttempt((previous) => previous + 1);
+        }}
+      />
+    );
   }
 
-  return <DownloadedAudio key={audioUri} uri={audioUri} recoverSource={recoverSource} />;
+  return <DownloadedAudio key={audioUri} uri={audioUri} recoverSource={recoverSource} autoPlay />;
 }
 
 function startPlayback(player: ReturnType<typeof useAudioPlayer>, signal: AbortSignal) {
@@ -134,9 +180,18 @@ type PlaybackSession = {
   starting: boolean;
   seeking: boolean;
   recovered: boolean;
+  autoStarted: boolean;
 };
 
-function DownloadedAudio({ uri, recoverSource }: { uri: string; recoverSource: () => Promise<string> }) {
+function DownloadedAudio({
+  uri,
+  recoverSource,
+  autoPlay = false,
+}: {
+  uri: string;
+  recoverSource: () => Promise<string>;
+  autoPlay?: boolean;
+}) {
   const player = useAudioPlayer(uri, { updateInterval: 200 });
   const playback = useRef<PlaybackSession | null>(null);
   const [timeline, setTimeline] = useState(emptyTimeline);
@@ -145,8 +200,12 @@ function DownloadedAudio({ uri, recoverSource }: { uri: string; recoverSource: (
 
   useEffect(() => {
     const session = {
-      controller: new AbortController(), finished: false, starting: false, seeking: false,
+      controller: new AbortController(),
+      finished: false,
+      starting: false,
+      seeking: false,
       recovered: false,
+      autoStarted: false,
     };
     playback.current = session;
     player.loop = false;
@@ -161,7 +220,8 @@ function DownloadedAudio({ uri, recoverSource }: { uri: string; recoverSource: (
         const duration = metadata || previous.duration || (finished ? position : 0);
         return {
           duration,
-          currentTime: finished && duration ? duration : duration ? Math.min(position, duration) : position,
+          currentTime:
+            finished && duration ? duration : duration ? Math.min(position, duration) : position,
           playing: status.playing && !finished,
         };
       });
@@ -176,19 +236,22 @@ function DownloadedAudio({ uri, recoverSource }: { uri: string; recoverSource: (
     };
   }, [player]);
 
-  async function seek(session: PlaybackSession, time: number) {
-    session.seeking = true;
-    try {
-      await player.seekTo(time, 0, 0);
-      if (session.controller.signal.aborted) return;
-      session.finished = false;
-      setTimeline((previous) => ({ ...previous, currentTime: time }));
-    } finally {
-      session.seeking = false;
-    }
-  }
+  const seek = useCallback(
+    async (session: PlaybackSession, time: number) => {
+      session.seeking = true;
+      try {
+        await player.seekTo(time, 0, 0);
+        if (session.controller.signal.aborted) return;
+        session.finished = false;
+        setTimeline((previous) => ({ ...previous, currentTime: time }));
+      } finally {
+        session.seeking = false;
+      }
+    },
+    [player],
+  );
 
-  async function togglePlayback() {
+  const togglePlayback = useCallback(async () => {
     const session = playback.current;
     if (!session || session.starting || session.seeking) return;
 
@@ -228,7 +291,14 @@ function DownloadedAudio({ uri, recoverSource }: { uri: string; recoverSource: (
       session.starting = false;
       if (!signal.aborted) setStarting(false);
     }
-  }
+  }, [player, recoverSource, seek]);
+
+  useEffect(() => {
+    const session = playback.current;
+    if (!autoPlay || !session || session.autoStarted) return;
+    session.autoStarted = true;
+    if (!player.playing) void togglePlayback();
+  }, [autoPlay, player, togglePlayback]);
 
   async function seekFromControl(time: number) {
     const session = playback.current;
@@ -241,17 +311,30 @@ function DownloadedAudio({ uri, recoverSource }: { uri: string; recoverSource: (
   }
 
   if (error) {
-    return <AudioNotice error={error} retry={() => {
-      if (playback.current) playback.current.recovered = false;
-      setError('');
-      void togglePlayback();
-    }} />;
+    return (
+      <AudioNotice
+        error={error}
+        retry={() => {
+          if (playback.current) playback.current.recovered = false;
+          setError('');
+          void togglePlayback();
+        }}
+      />
+    );
   }
 
   const busy = starting && !timeline.playing;
   return (
-    <XStack width={playerWidth} maxW='100%' height={48} rounded={8} bg='#f1f5f9'
-      px={8} items='center' gap={8}>
+    <XStack
+      width={playerWidth}
+      maxW='100%'
+      height={48}
+      rounded={8}
+      bg='#f1f5f9'
+      px={8}
+      items='center'
+      gap={8}
+    >
       <Pressable
         accessibilityRole='button'
         accessibilityLabel={timeline.playing ? 'Pausar audio' : 'Reproducir audio'}
@@ -271,7 +354,14 @@ function DownloadedAudio({ uri, recoverSource }: { uri: string; recoverSource: (
           <Play size={17} color='#fff' fill='#fff' />
         )}
       </Pressable>
-      <Text minW={32} shrink={0} fontSize='$1' numberOfLines={1} fontVariant={['tabular-nums']} color='$textSecondary'>
+      <Text
+        minW={32}
+        shrink={0}
+        fontSize='$1'
+        numberOfLines={1}
+        fontVariant={['tabular-nums']}
+        color='$textSecondary'
+      >
         {formatTime(timeline.currentTime)}
       </Text>
       <AudioProgress
@@ -280,7 +370,14 @@ function DownloadedAudio({ uri, recoverSource }: { uri: string; recoverSource: (
         disabled={busy}
         onSeek={seekFromControl}
       />
-      <Text minW={32} shrink={0} fontSize='$1' numberOfLines={1} fontVariant={['tabular-nums']} color='$textSecondary'>
+      <Text
+        minW={32}
+        shrink={0}
+        fontSize='$1'
+        numberOfLines={1}
+        fontVariant={['tabular-nums']}
+        color='$textSecondary'
+      >
         {timeline.duration ? formatTime(timeline.duration) : '–:–'}
       </Text>
     </XStack>

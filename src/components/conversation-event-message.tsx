@@ -95,7 +95,6 @@ export function ConversationEventMessage({
         px='$3'
         pt='$3'
         pb='$2'
-        elevation='$1'
       >
         <XStack items='center' gap='$3'>
           <XStack

@@ -1,3 +1,4 @@
+import { useStatuses } from '@/src/hooks/use-statuses';
 import { COLORS } from '@/src/lib/constants';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -8,14 +9,13 @@ import { Avatar, Button, Input, Text, XStack, YStack } from 'tamagui';
 import { CallHistoryList } from './call-history-list';
 import { ContactsList } from './contacts-list';
 import { StatusesPanel } from './statuses-panel';
-import { useStatuses } from '@/src/hooks/use-statuses';
 
 import { wsClient } from '@/src/clients/websocket-client';
 import { useChatContext } from '@/src/contexts/chat-context';
 import { useContactsContext } from '@/src/contexts/contacts-context';
 import { useUserContext } from '@/src/contexts/user-context';
-import { conversationService } from '@/src/services/conversation';
 import { useConversationSearch } from '@/src/hooks/use-conversation-search';
+import { conversationService } from '@/src/services/conversation';
 import { contactDisplayName } from '@/src/types/contact';
 
 import { ChatMenu } from './chat-menu';
@@ -23,7 +23,7 @@ import { ChatMenu } from './chat-menu';
 import type { Conversation, ConversationEvent, Message } from '@/src/types/conversation';
 
 const tabs = [
-  { value: 'chats', label: 'Conversaciones', Icon: MessagesSquare },
+  { value: 'chats', label: 'Chats', Icon: MessagesSquare },
   { value: 'calls', label: 'Llamadas', Icon: Phone },
   { value: 'contacts', label: 'Contactos', Icon: ContactRound },
   { value: 'statuses', label: 'Estados', Icon: CircleDashed },
@@ -48,8 +48,12 @@ function ConversationListContent() {
     refreshConversations,
     error,
   } = useChatContext();
-  const { query, setQuery, results: conversationsItems, isSearching } =
-    useConversationSearch(conversations);
+  const {
+    query,
+    setQuery,
+    results: conversationsItems,
+    isSearching,
+  } = useConversationSearch(conversations);
 
   /**
    * Prevent multiple pagination requests while
@@ -196,7 +200,7 @@ function ConversationListContent() {
       </Text>
       <XStack
         accessibilityRole='tablist'
-        accessibilityLabel='Conversaciones, llamadas, contactos y estados'
+        accessibilityLabel='Chats, llamadas, contactos y estados'
         borderTopWidth={1}
         borderTopColor='$border'
         bg='$bgApp'

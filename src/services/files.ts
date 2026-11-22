@@ -1,6 +1,7 @@
 import { httpClient } from '@/src/clients/http-client';
 import type { ApiResponse } from '@/src/types/service-response';
 import { File } from 'expo-file-system';
+import { FileSystemUploadType, uploadAsync } from 'expo-file-system/legacy';
 import type {
   DownloadDto,
   FileAttachment,
@@ -27,19 +28,16 @@ export const fileService = {
       throw new Error(`Local file does not exist: ${file.uri}`);
     }
 
-    const arrayBuffer = await localFile.arrayBuffer();
-
-    const response = await fetch(url, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': file.type,
-      },
-      body: arrayBuffer,
-    });
-
-    if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`R2 upload failed: ${response.status} ${error}`);
+    const headers = { 'Content-Type': file.type };
+    const response = localFile.uri.startsWith('file:')
+      ? await uploadAsync(url, localFile.uri, {
+          httpMethod: 'PUT',
+          uploadType: FileSystemUploadType.BINARY_CONTENT,
+          headers,
+        })
+      : await fetch(url, { method: 'PUT', headers, body: await localFile.arrayBuffer() });
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`R2 upload failed: ${response.status}`);
     }
   },
 
@@ -50,7 +48,9 @@ export const fileService = {
   },
 
   prepareForward: async (attachmentIds: string[]) => {
-    const { data } = await httpClient.post<ApiResponse<FileAttachment[]>>('/attachments/forward', { attachmentIds });
+    const { data } = await httpClient.post<ApiResponse<FileAttachment[]>>('/attachments/forward', {
+      attachmentIds,
+    });
     return data.result;
   },
 

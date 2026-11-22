@@ -17,12 +17,13 @@ const { outputText } = ts.transpileModule(source + '\nexport { AudioProgress, Do
   },
 });
 
-function fixture({ seek = async () => {}, recover, fail = false } = {}) {
+function fixture({ seek = async () => {}, recover, fail = false, autoPlay = false } = {}) {
   const listeners = new Set();
   const timers = new Set();
   const states = [];
   const refs = [];
-  let cleanup;
+  const effects = [];
+  let effectIndex = 0;
   let stateIndex = 0;
   let refIndex = 0;
   let stopped = 0;
@@ -82,6 +83,7 @@ function fixture({ seek = async () => {}, recover, fail = false } = {}) {
     'react-native': { Pressable: 'Pressable', StyleSheet: { create: (styles) => styles }, View: 'View' },
     tamagui: { XStack: 'XStack', YStack: 'YStack', Text: 'Text' },
     react: {
+      useCallback: (callback) => callback,
       useState(initial) {
         const index = stateIndex++;
         if (!(index in states)) states[index] = initial;
@@ -91,7 +93,8 @@ function fixture({ seek = async () => {}, recover, fail = false } = {}) {
       },
       useRef: (initial) => refs[refIndex++] ??= { current: initial },
       useEffect(effect) {
-        if (!cleanup) cleanup = effect();
+        const index = effectIndex++;
+        if (!(index in effects)) effects[index] = effect();
       },
     },
     '@/src/contexts/attachment-context': {},
@@ -110,8 +113,10 @@ function fixture({ seek = async () => {}, recover, fail = false } = {}) {
   function render() {
     stateIndex = 0;
     refIndex = 0;
+    effectIndex = 0;
     return module.exports.DownloadedAudio({
       uri: 'file:///note.m4a',
+      autoPlay,
       recoverSource: recover ?? (async () => {
         actions.push('recover');
         return 'file:///recovered.m4a';
@@ -128,7 +133,7 @@ function fixture({ seek = async () => {}, recover, fail = false } = {}) {
     button,
     press: () => button().props.onPress({ stopPropagation: () => stopped++ }),
     stopped: () => stopped,
-    unmount: () => cleanup(),
+    unmount: () => effects.forEach((cleanup) => cleanup?.()),
     progress: () => render().props.children.find((node) => node.type === module.exports.AudioProgress),
     expire: () => [...timers].forEach((callback) => callback()),
     finish() {
@@ -228,5 +233,46 @@ test('leaving the message during recovery never starts playback in the old playe
   audio.unmount();
   finish('file:///recovered.m4a');
   await playback;
+  assert.deepEqual(audio.actions, ['play', 'pause']);
+});
+
+test('many idle voice notes mount without opening a download or allocating a player', () => {
+  let lastActivation;
+  const deps = {
+    'expo-audio': { useAudioPlayer: () => assert.fail('An idle row allocated a player') },
+    'lucide-react-native': { Play: 'Play' },
+    'react-native': { Pressable: 'Pressable', StyleSheet: { create: (styles) => styles } },
+    tamagui: { XStack: 'XStack', Text: 'Text' },
+    react: { useState: (value) => [value, (next) => { lastActivation = next; }] },
+    '@/src/contexts/attachment-context': {
+      useAttachmentContext: () => assert.fail('An idle row opened attachment resources'),
+    },
+  };
+  const module = { exports: {} };
+  new Function('require', 'module', 'exports', outputText)(
+    (name) => deps[name] ?? require(name),
+    module,
+    module.exports,
+  );
+
+  for (let index = 0; index < 400; index++) {
+    const preview = module.exports.AudioAttachment({
+      attachmentId: `audio-${index}`,
+      fileName: 'note.m4a',
+      isVoiceNote: true,
+    });
+    const play = preview.props.children[0];
+    assert.equal(play.props.accessibilityLabel, 'Reproducir audio');
+    if (index === 399) play.props.onPress({ stopPropagation() {} });
+  }
+  assert.equal(lastActivation, true);
+});
+
+test('tapping an idle voice note starts playback as soon as the player mounts', async () => {
+  const audio = fixture({ autoPlay: true });
+  await Promise.resolve();
+  assert.deepEqual(audio.actions, ['play']);
+  assert.equal(audio.button().props.accessibilityLabel, 'Pausar audio');
+  await audio.press();
   assert.deepEqual(audio.actions, ['play', 'pause']);
 });

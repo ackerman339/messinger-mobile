@@ -1,139 +1,120 @@
-import { X } from 'lucide-react-native';
+import { Image } from 'expo-image';
+import { ImageIcon, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, useWindowDimensions } from 'react-native';
 import { Text, YStack } from 'tamagui';
 
 import { useAttachmentContext } from '@/src/contexts/attachment-context';
+import { COLORS } from '@/src/lib/constants';
 
 type ImageAttachmentProps = {
   attachmentId: string;
   fileName: string;
+  visible?: boolean;
 };
 
-export function ImageAttachment({ attachmentId, fileName }: ImageAttachmentProps) {
+export function ImageAttachment({ attachmentId, fileName, visible = true }: ImageAttachmentProps) {
   const { getDownloadUrl, getLocalUri } = useAttachmentContext();
-
-  const localUri = getLocalUri(attachmentId, fileName);
-
-  const [previewUri, setPreviewUri] = useState<string | null>(localUri ?? null);
-
+  const [previewUri, setPreviewUri] = useState<string | null>(null);
   const [viewerVisible, setViewerVisible] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const canLoad = visible || viewerVisible;
 
-  const { width, height } = useWindowDimensions();
-
-  /**
-   * Synchronize the preview with the
-   * locally downloaded file.
-   */
   useEffect(() => {
-    if (!localUri) {
-      return;
-    }
-
-    setPreviewUri(localUri);
-  }, [localUri]);
-
-  /**
-   * Load the remote URL used for the
-   * image preview when no local file exists.
-   */
-  useEffect(() => {
+    if (!canLoad) return;
+    const localUri = getLocalUri(attachmentId, fileName);
     if (localUri) {
+      setPreviewUri(localUri);
       return;
     }
 
     let cancelled = false;
-
-    async function loadPreview() {
-      try {
-        const url = await getDownloadUrl(attachmentId);
-
-        if (cancelled) {
-          return;
+    void getDownloadUrl(attachmentId).then(
+      (url) => {
+        if (!cancelled) {
+          setPreviewUri(url);
+          setLoadFailed(false);
         }
-
-        setPreviewUri(url);
-      } catch (error) {
-        console.error('[ImageAttachment] Failed to load preview URL', error);
-      }
-    }
-
-    loadPreview();
-
+      },
+      () => {
+        if (!cancelled) setLoadFailed(true);
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [attachmentId, localUri, getDownloadUrl]);
-
-  const handleOpenViewer = () => {
-    setViewerVisible(true);
-  };
-
-  const handleCloseViewer = () => {
-    setViewerVisible(false);
-  };
-
-  if (!previewUri) {
-    return (
-      <YStack width={240} height={180} items='center' justify='center'>
-        <ActivityIndicator />
-      </YStack>
-    );
-  }
+  }, [attachmentId, canLoad, fileName, getDownloadUrl, getLocalUri]);
 
   return (
     <>
-      <YStack width={240} gap='$2'>
-        <Pressable onPress={handleOpenViewer}>
+      <Pressable
+        accessibilityRole='button'
+        accessibilityLabel={`Abrir foto ${fileName}`}
+        disabled={!visible || !previewUri || loadFailed}
+        onPress={(event) => {
+          event.stopPropagation();
+          setViewerVisible(true);
+        }}
+      >
+        {visible && previewUri && !loadFailed ? (
           <Image
-            source={{
-              uri: previewUri,
-            }}
-            style={{
-              width: 240,
-              height: 180,
-              borderRadius: 8,
-            }}
-            resizeMode='cover'
+            source={previewUri}
+            style={{ width: 240, height: 180, borderRadius: 8 }}
+            contentFit='cover'
+            cachePolicy='disk'
+            allowDownscaling
+            autoplay={false}
+            onError={() => setLoadFailed(true)}
           />
+        ) : (
+          <YStack width={240} height={180} rounded={8} bg='$bgApp' items='center' justify='center'>
+            {visible && !loadFailed ? (
+              <ActivityIndicator accessibilityLabel='Cargando foto' />
+            ) : (
+              <ImageIcon size={24} color={COLORS['text-secondary']} />
+            )}
+          </YStack>
+        )}
+      </Pressable>
+      {viewerVisible && previewUri && (
+        <ImageViewer uri={previewUri} fileName={fileName} close={() => setViewerVisible(false)} />
+      )}
+    </>
+  );
+}
+
+function ImageViewer({
+  uri,
+  fileName,
+  close,
+}: {
+  uri: string;
+  fileName: string;
+  close: () => void;
+}) {
+  const { width, height } = useWindowDimensions();
+  return (
+    <Modal visible transparent animationType='fade' onRequestClose={close}>
+      <YStack flex={1} bg='black' items='center' justify='center'>
+        <Image
+          source={uri}
+          style={{ width, height: height * 0.8 }}
+          contentFit='contain'
+          cachePolicy='disk'
+          allowDownscaling
+        />
+        <Text color='white' numberOfLines={1} maxW='80%'>
+          {fileName}
+        </Text>
+        <Pressable
+          accessibilityRole='button'
+          accessibilityLabel='Cerrar foto'
+          onPress={close}
+          style={{ position: 'absolute', top: 50, right: 20, padding: 8 }}
+        >
+          <X size={28} color='white' />
         </Pressable>
       </YStack>
-
-      <Modal
-        visible={viewerVisible}
-        transparent
-        animationType='fade'
-        onRequestClose={handleCloseViewer}
-      >
-        <YStack flex={1} bg='black' items='center' justify='center'>
-          <Pressable
-            onPress={handleCloseViewer}
-            style={{
-              position: 'absolute',
-              top: 50,
-              right: 20,
-              zIndex: 10,
-            }}
-          >
-            <X size={28} color='white' />
-          </Pressable>
-
-          <Image
-            source={{
-              uri: previewUri,
-            }}
-            style={{
-              width,
-              height: height * 0.8,
-            }}
-            resizeMode='contain'
-          />
-
-          <Text position='absolute' color='white' numberOfLines={1} maxW='80%'>
-            {fileName}
-          </Text>
-        </YStack>
-      </Modal>
-    </>
+    </Modal>
   );
 }
