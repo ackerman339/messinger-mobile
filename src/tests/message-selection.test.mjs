@@ -335,6 +335,40 @@ test('the mobile bubble exposes the reply gesture for a confirmed message', () =
   assert.notEqual(bubble({ ...args, message: { ...received, localStatus: 'PENDING' } }).type, 'SwipeToReply');
 });
 
+test('the mobile reply gesture opens from either side and closes after replying', () => {
+  const source = fs.readFileSync(new URL('../components/swipe-to-reply.tsx', import.meta.url), 'utf8');
+  const { outputText } = ts.transpileModule(source, {
+    fileName: 'swipe-to-reply.tsx',
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      jsx: ts.JsxEmit.ReactJSX,
+    },
+  });
+  const module = { exports: {} };
+  const actions = [];
+  new Function('require', 'module', 'exports', outputText)(
+    (name) => {
+      if (name === 'react/jsx-runtime') return require(name);
+      if (name === 'react') return { useRef: () => ({ current: { close: () => actions.push('close') } }) };
+      if (name === 'react-native-gesture-handler/ReanimatedSwipeable') return { default: 'Swipeable' };
+      return { View: 'View', Reply: 'Reply', COLORS: { accent: 'blue' } };
+    },
+    module,
+    module.exports,
+  );
+  const { props } = module.exports.SwipeToReply({
+    children: 'Message',
+    onReply: () => actions.push('reply'),
+  });
+  assert.ok(props.renderLeftActions());
+  assert.ok(props.renderRightActions());
+  assert.equal(props.leftThreshold, props.rightThreshold);
+  assert.equal(props.dragOffsetFromLeftEdge, props.dragOffsetFromRightEdge);
+  props.onSwipeableOpen('left');
+  props.onSwipeableOpen('right');
+  assert.deepEqual(actions, ['close', 'reply', 'close', 'reply']);
+});
+
 test('long histories keep all messages pageable with a small native render window', () => {
   const messages = Array.from({ length: 1200 }, (_, i) => ({
     ...received, id: `message-${i}`, messageId: `message-${i}`,
