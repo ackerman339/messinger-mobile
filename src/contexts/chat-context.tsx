@@ -18,6 +18,7 @@ export type ChatContextValue = {
   setReplyTarget: (message: Message | null) => void;
   emptiedConversation: Pick<Conversation, 'id'> | null;
   handleEmptyChat: (conversationId: string) => void;
+  removeCachedMessages: (conversationId: string, messageIds: readonly string[]) => void;
   handleRemoveConversation: (conversationId: string) => void;
   handleGroupDeleted: (conversationId: string) => void;
   handleGroupOwnerChanged: (
@@ -51,6 +52,7 @@ export const ChatContext = createContext<ChatContextValue>({
   replyTarget: null,
   setReplyTarget: () => {},
   handleEmptyChat: () => {},
+  removeCachedMessages: () => {},
   handleRemoveConversation: () => {},
   handleGroupDeleted: () => {},
   handleGroupOwnerChanged: () => {},

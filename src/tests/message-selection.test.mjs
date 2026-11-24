@@ -32,6 +32,7 @@ function nodes(node) {
 function fixture(ids, messages, activeConversation = { id: 'chat' }, contacts = new Map()) {
   const copied = [],
     deleted = [],
+    removedFromCache = [],
     opened = [],
     updates = [];
   let stateIndex = 0;
@@ -73,7 +74,12 @@ function fixture(ids, messages, activeConversation = { id: 'chat' }, contacts = 
       if (name.includes('contacts-context')) return { useContactsContext: () => ({ contacts }) };
       if (name.includes('chat-context'))
         return {
-          useChatContext: () => ({ activeConversation }),
+          useChatContext: () => ({
+            activeConversation,
+            removeCachedMessages: (conversationId, messageIds) => {
+              removedFromCache.push({ conversationId, messageIds });
+            },
+          }),
         };
       if (name.includes('use-cursor-pagination'))
         return {
@@ -106,6 +112,7 @@ function fixture(ids, messages, activeConversation = { id: 'chat' }, contacts = 
     bar,
     copied,
     deleted,
+    removedFromCache,
     opened,
     updates,
     select: (id) => {
@@ -181,6 +188,9 @@ test('multiple own messages remain deletable', async () => {
   await f.bar.onDelete();
   assert.deepEqual(f.deleted, [
     { conversationId: 'chat', messagesIds: ['one', 'two'] },
+  ]);
+  assert.deepEqual(f.removedFromCache, [
+    { conversationId: 'chat', messageIds: ['one', 'two'] },
   ]);
 });
 test('received message press enables selection', () => {

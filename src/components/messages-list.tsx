@@ -49,8 +49,13 @@ const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 5, minimumViewTime: 12
 
 export function MessageList() {
   const { user } = useUserContext();
-  const { activeConversation, isLoadingAttachment, emptiedConversation, setReplyTarget } =
-    useChatContext();
+  const {
+    activeConversation,
+    isLoadingAttachment,
+    emptiedConversation,
+    setReplyTarget,
+    removeCachedMessages,
+  } = useChatContext();
 
   const conversationId = activeConversation?.id ?? null;
 
@@ -474,6 +479,7 @@ export function MessageList() {
         messagesIds: selectedMessageIds,
       });
 
+      removeCachedMessages(conversationId, selectedMessageIds);
       selectedMessageIds.forEach((id) => messageSync.cancelLocationTracking(id));
       setItems((current) =>
         current.filter((message) => {
@@ -487,7 +493,7 @@ export function MessageList() {
     } finally {
       setIsDeletingMessagesLoading(false);
     }
-  }, [conversationId, selectedMessageIds, setItems, canDelete]);
+  }, [conversationId, selectedMessageIds, setItems, canDelete, removeCachedMessages]);
 
   const renderItem = useCallback<ListRenderItem<Message>>(
     ({ item }) => {
