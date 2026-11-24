@@ -1,22 +1,20 @@
 import { format } from 'date-fns';
-import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  Phone,
-  Video,
-} from 'lucide-react-native';
+import { ArrowDownLeft, ArrowUpRight, Phone, Video } from 'lucide-react-native';
 import { Text, XStack, YStack } from 'tamagui';
+import type { Contact } from '../types/contact';
 import type { Message } from '../types/conversation';
 
-type EventMessage = Pick<
-  Message,
-  'type' | 'metadata' | 'createdAt' | 'actorId' | 'targetUserId'
->;
+type EventMessage = Pick<Message, 'type' | 'metadata' | 'createdAt' | 'actorId' | 'targetUserId'>;
 type EventMember = { userId: string; username: string };
 
-function groupEventText(message: EventMessage, members: EventMember[]) {
+function groupEventText(
+  message: EventMessage,
+  members: EventMember[],
+  contacts?: ReadonlyMap<string, Contact>,
+) {
   const id = message.targetUserId || message.actorId;
-  const name = members.find((member) => member.userId === id)?.username;
+  const contactName = id ? contacts?.get(id)?.name?.trim() : undefined;
+  const name = contactName || members.find((member) => member.userId === id)?.username;
   const target = name || 'Un miembro';
   const call = message.metadata?.media === 'video' ? 'videollamada grupal' : 'llamada grupal';
   switch (message.type) {
@@ -33,9 +31,7 @@ function groupEventText(message: EventMessage, members: EventMember[]) {
     case 'MEMBER_REMOVED':
       return `${target} fue eliminado del grupo`;
     case 'OWNERSHIP_TRANSFERRED':
-      return name
-        ? `${name} es el nuevo propietario del grupo`
-        : 'Se transfirió la propiedad';
+      return name ? `${name} es el nuevo propietario del grupo` : 'Se transfirió la propiedad';
     default:
       return 'Evento de conversación';
   }
@@ -45,17 +41,19 @@ export function ConversationEventMessage({
   message,
   isOwn = false,
   members = [],
+  contacts,
 }: {
   message: EventMessage;
   isOwn?: boolean;
   members?: EventMember[];
+  contacts?: ReadonlyMap<string, Contact>;
 }) {
   if (message.type !== 'CALL_ACCEPTED' && message.type !== 'CALL_END') {
     return (
       <YStack items='center' py='$2'>
         <Text color='$textSecondary' fontSize='$2'>
-          {groupEventText(message, members)} ·{' '}
-          {format(new Date(message.createdAt), 'HH:mm')}
+          {groupEventText(message, members, contacts)} ·{' '}
+          {format(new Date(message.createdAt), 'dd MMM hh:mm a')}
         </Text>
       </YStack>
     );
@@ -66,9 +64,7 @@ export function ConversationEventMessage({
   const Icon = video ? Video : Phone;
   const Direction = isOwn ? ArrowUpRight : ArrowDownLeft;
   const rawSeconds = Number(message.metadata?.durationSeconds ?? 0);
-  const seconds = Number.isFinite(rawSeconds)
-    ? Math.max(0, Math.floor(rawSeconds))
-    : 0;
+  const seconds = Number.isFinite(rawSeconds) ? Math.max(0, Math.floor(rawSeconds)) : 0;
   const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   const outcome =
     (
@@ -77,16 +73,11 @@ export function ConversationEventMessage({
         missed: isOwn ? 'Sin respuesta' : 'Perdida',
         failed: 'No se pudo conectar',
       } as Record<string, string>
-    )[String(message.metadata?.status)] ??
-    (isOwn ? 'Cancelada' : 'No contestada');
+    )[String(message.metadata?.status)] ?? (isOwn ? 'Cancelada' : 'No contestada');
   const iconColor = accepted ? '#25a975' : '#e35d6a';
 
   return (
-    <XStack
-      width='100%'
-      justify={isOwn ? 'flex-end' : 'flex-start'}
-      py='$1'
-    >
+    <XStack width='100%' justify={isOwn ? 'flex-end' : 'flex-start'} py='$1'>
       <YStack
         minW={235}
         maxW='85%'
@@ -103,9 +94,7 @@ export function ConversationEventMessage({
             rounded='$10'
             items='center'
             justify='center'
-            bg={
-              accepted ? 'rgba(37,169,117,0.12)' : 'rgba(227,93,106,0.12)'
-            }
+            bg={accepted ? 'rgba(37,169,117,0.12)' : 'rgba(227,93,106,0.12)'}
           >
             <Icon size={23} color={iconColor} />
           </XStack>

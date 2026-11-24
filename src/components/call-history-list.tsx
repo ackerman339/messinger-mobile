@@ -10,10 +10,12 @@ import { format, isToday, isYesterday } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { ActivityIndicator, Alert, FlatList, Pressable } from 'react-native';
 import { Text, XStack, YStack } from 'tamagui';
+import { useContactsContext } from '@/src/contexts/contacts-context';
 import { useUserContext } from '@/src/contexts/user-context';
 import { useCallHistory } from '@/src/hooks/use-call-history';
 import { COLORS } from '@/src/lib/constants';
 import type { CallHistoryItem } from '@/src/types/call';
+import { contactDisplayName, type Contact } from '@/src/types/contact';
 
 export function CallHistoryList() {
   const { user, canSync } = useUserContext();
@@ -196,7 +198,8 @@ export function CallHistoryRow({
   deleting?: boolean;
   onDelete: () => void;
 }) {
-  const details = callDetails(call, userId);
+  const { contacts } = useContactsContext();
+  const details = callDetails(call, userId, contacts);
   const Icon = call.media === 'video' ? Video : Phone;
   const Direction = details.outgoing ? ArrowUpRight : ArrowDownLeft;
   return (
@@ -270,10 +273,15 @@ export function CallHistoryRow({
   );
 }
 
-function callDetails(call: CallHistoryItem, userId?: string) {
+function callDetails(
+  call: CallHistoryItem,
+  userId: string | undefined,
+  contacts: ReadonlyMap<string, Contact>,
+) {
   const outgoing = call.callerId === userId;
   const person = outgoing ? call.callee : call.caller;
-  const name = person?.username?.trim() || 'Usuario eliminado';
+  const contact = contacts.get(outgoing ? call.calleeId : call.callerId);
+  const name = contactDisplayName(contact, person?.username?.trim() || 'Usuario eliminado');
   const attended =
     call.status === 'ended' && !!(call.acceptedAt || call.connectedAt);
   const durationSeconds =

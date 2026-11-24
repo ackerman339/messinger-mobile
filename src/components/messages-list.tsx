@@ -624,6 +624,7 @@ function MessageBubble({
     return (
       <ConversationEventMessage
         message={message}
+        contacts={contacts}
         members={[
           ...(activeConversation?.members ?? []),
           ...(activeConversation?.knownMembers ?? []),
