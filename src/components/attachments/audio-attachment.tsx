@@ -10,6 +10,7 @@ type AudioAttachmentProps = {
   attachmentId: string;
   fileName: string;
   isVoiceNote: boolean;
+  prefetch?: boolean;
 };
 
 const accent = '#54a9eb';
@@ -50,6 +51,14 @@ function AudioNotice({ error, retry }: { error: string; retry: () => void }) {
   );
 }
 
+function PrefetchAudio({ attachmentId, fileName }: AudioAttachmentProps) {
+  const { downloadAttachment } = useAttachmentContext();
+  useEffect(() => {
+    void downloadAttachment(attachmentId, fileName, { audioFallback: 'on-error' }).catch(() => {});
+  }, [attachmentId, downloadAttachment, fileName]);
+  return null;
+}
+
 export function AudioAttachment(props: AudioAttachmentProps) {
   const [activated, setActivated] = useState(false);
 
@@ -80,11 +89,12 @@ export function AudioAttachment(props: AudioAttachmentProps) {
       <Text fontSize='$2' color='$textSecondary' numberOfLines={1} flex={1}>
         {props.isVoiceNote ? 'Nota de voz' : props.fileName}
       </Text>
+      {props.prefetch && <PrefetchAudio {...props} />}
     </XStack>
   );
 }
 
-function ActivatedAudioAttachment({ attachmentId, fileName, isVoiceNote }: AudioAttachmentProps) {
+function ActivatedAudioAttachment({ attachmentId, fileName }: AudioAttachmentProps) {
   const { downloadAttachment, getLocalUri } = useAttachmentContext();
   const [audioUri, setAudioUri] = useState(() => getLocalUri(attachmentId, fileName));
   const [loadError, setLoadError] = useState('');
@@ -93,10 +103,9 @@ function ActivatedAudioAttachment({ attachmentId, fileName, isVoiceNote }: Audio
   const recoverSource = useCallback(
     () =>
       downloadAttachment(attachmentId, fileName, {
-        keepForPlayback: isVoiceNote,
         audioFallback: 'always',
       }),
-    [attachmentId, downloadAttachment, fileName, isVoiceNote],
+    [attachmentId, downloadAttachment, fileName],
   );
 
   useEffect(() => {
@@ -106,7 +115,6 @@ function ActivatedAudioAttachment({ attachmentId, fileName, isVoiceNote }: Audio
 
     let cancelled = false;
     void downloadAttachment(attachmentId, fileName, {
-      keepForPlayback: isVoiceNote,
       audioFallback: 'on-error',
     }).then(
       (uri) => {
@@ -120,7 +128,7 @@ function ActivatedAudioAttachment({ attachmentId, fileName, isVoiceNote }: Audio
     return () => {
       cancelled = true;
     };
-  }, [attachmentId, attempt, downloadAttachment, fileName, getLocalUri, isVoiceNote]);
+  }, [attachmentId, attempt, downloadAttachment, fileName, getLocalUri]);
 
   if (!audioUri) {
     return (

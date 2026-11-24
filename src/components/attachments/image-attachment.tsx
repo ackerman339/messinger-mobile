@@ -14,22 +14,17 @@ type ImageAttachmentProps = {
 };
 
 export function ImageAttachment({ attachmentId, fileName, visible = true }: ImageAttachmentProps) {
-  const { getDownloadUrl, getLocalUri } = useAttachmentContext();
+  const { downloadAttachment } = useAttachmentContext();
   const [previewUri, setPreviewUri] = useState<string | null>(null);
   const [viewerVisible, setViewerVisible] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const canLoad = visible || viewerVisible;
 
   useEffect(() => {
     if (!canLoad) return;
-    const localUri = getLocalUri(attachmentId, fileName);
-    if (localUri) {
-      setPreviewUri(localUri);
-      return;
-    }
-
     let cancelled = false;
-    void getDownloadUrl(attachmentId).then(
+    void downloadAttachment(attachmentId, fileName).then(
       (url) => {
         if (!cancelled) {
           setPreviewUri(url);
@@ -43,17 +38,23 @@ export function ImageAttachment({ attachmentId, fileName, visible = true }: Imag
     return () => {
       cancelled = true;
     };
-  }, [attachmentId, canLoad, fileName, getDownloadUrl, getLocalUri]);
+  }, [attachmentId, attempt, canLoad, fileName, downloadAttachment]);
 
   return (
     <>
       <Pressable
         accessibilityRole='button'
-        accessibilityLabel={`Abrir foto ${fileName}`}
-        disabled={!visible || !previewUri || loadFailed}
+        accessibilityLabel={loadFailed ? 'Reintentar foto' : `Abrir foto ${fileName}`}
+        disabled={!visible || (!previewUri && !loadFailed)}
         onPress={(event) => {
           event.stopPropagation();
-          setViewerVisible(true);
+          if (loadFailed) {
+            setPreviewUri(null);
+            setLoadFailed(false);
+            setAttempt((previous) => previous + 1);
+          } else {
+            setViewerVisible(true);
+          }
         }}
       >
         {visible && previewUri && !loadFailed ? (
@@ -61,7 +62,7 @@ export function ImageAttachment({ attachmentId, fileName, visible = true }: Imag
             source={previewUri}
             style={{ width: 240, height: 180, borderRadius: 8 }}
             contentFit='cover'
-            cachePolicy='disk'
+            cachePolicy='none'
             allowDownscaling
             autoplay={false}
             onError={() => setLoadFailed(true)}
@@ -71,7 +72,10 @@ export function ImageAttachment({ attachmentId, fileName, visible = true }: Imag
             {visible && !loadFailed ? (
               <ActivityIndicator accessibilityLabel='Cargando foto' />
             ) : (
-              <ImageIcon size={24} color={COLORS['text-secondary']} />
+              <>
+                <ImageIcon size={24} color={COLORS['text-secondary']} />
+                {visible && loadFailed && <Text color='$textSecondary'>Reintentar foto</Text>}
+              </>
             )}
           </YStack>
         )}
@@ -100,7 +104,7 @@ function ImageViewer({
           source={uri}
           style={{ width, height: height * 0.8 }}
           contentFit='contain'
-          cachePolicy='disk'
+          cachePolicy='none'
           allowDownscaling
         />
         <Text color='white' numberOfLines={1} maxW='80%'>

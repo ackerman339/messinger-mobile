@@ -1,287 +1,171 @@
-import { Directory, File, Paths } from 'expo-file-system';
-import { useCallback, useRef, useState } from 'react';
+import { File } from 'expo-file-system';
+import { useCallback, useEffect } from 'react';
+import { AppState } from 'react-native';
 
 import { AttachmentContext } from '@/src/contexts/attachment-context';
-import { URL_TTL } from '@/src/lib/constants';
+import { useUserContext } from '@/src/contexts/user-context';
+import { attachmentFile, attachmentSession, readLocalAttachment, removeExpiredAttachments } from '@/src/services/attachment-storage';
 import { fileService } from '@/src/services/files';
 
-import type { AttachmentDownloadOptions, DownloadState } from '@/src/contexts/attachment-context';
+import type { AttachmentDownloadOptions } from '@/src/contexts/attachment-context';
 import type { ReactNode } from 'react';
-
-type AttachmentProviderProps = {
-  children: ReactNode;
-};
-
-type CachedUrl = {
-  url: string;
-  expiresAt: number;
-};
 
 type PendingDownload = { promise: Promise<string>; forceAudioFallback: boolean };
 
-const cachedAttachmentsDirectory = new Directory(Paths.cache, 'attachments');
-const privateAttachmentsDirectory = new Directory(Paths.document, 'attachments');
+const transfers = new Map<AbortSignal, Map<string, PendingDownload>>();
+const transferSlots: (() => void)[] = [];
+const maxTransfers = 3;
+let activeTransfers = 0;
+let transferId = 0;
 
-export function AttachmentProvider({ children }: AttachmentProviderProps) {
-  const urlCacheRef = useRef<Map<string, CachedUrl>>(new Map());
+function ensureSession(session: AbortSignal) {
+  if (session.aborted) throw new Error('La sesión del adjunto terminó.');
+}
 
-  const pendingUrlRequestsRef = useRef<Map<string, Promise<string>>>(new Map());
+async function transferAttachment(
+  accountId: string,
+  attachmentId: string,
+  fileName: string,
+  audioFallback: AttachmentDownloadOptions['audioFallback'],
+  session: AbortSignal,
+) {
+  if (activeTransfers >= maxTransfers) {
+    await new Promise<void>((resolve) => transferSlots.push(resolve));
+  } else {
+    activeTransfers++;
+  }
 
-  const pendingDownloadsRef = useRef<Map<string, PendingDownload>>(new Map());
-
-  const [downloadStates, setDownloadStates] = useState<Map<string, DownloadState>>(new Map());
-
-  /**
-   * Return the local file associated
-   * with an attachment.
-   */
-  const getLocalFile = useCallback(
-    (attachmentId: string, fileName: string, directory = cachedAttachmentsDirectory) => {
-      const extension = getFileExtension(fileName);
-      const localFileName = extension ? `${attachmentId}.${extension}` : attachmentId;
-      return new File(directory, localFileName);
-    },
-    [],
-  );
-
-  /**
-   * Return a valid cached URL.
-   */
-  const getCachedUrl = useCallback((attachmentId: string) => {
-    const cached = urlCacheRef.current.get(attachmentId);
-
-    if (!cached) {
-      return undefined;
-    }
-
-    if (cached.expiresAt <= Date.now()) {
-      urlCacheRef.current.delete(attachmentId);
-
-      return undefined;
-    }
-
-    return cached.url;
-  }, []);
-
-  /**
-   * Request and cache a presigned URL.
-   */
-  const getDownloadUrl = useCallback(
-    async (attachmentId: string) => {
-      const cached = getCachedUrl(attachmentId);
-
-      if (cached) {
-        return cached;
+  try {
+    ensureSession(session);
+    const file = attachmentFile(accountId, attachmentId, fileName);
+    const directory = file.parentDirectory;
+    directory.create({ idempotent: true, intermediates: true });
+    const partial = new File(directory, `${file.name}.${++transferId}.part`);
+    try {
+      async function downloadAudio() {
+        const bytes = await fileService.downloadAudioBytes(attachmentId, session);
+        if (!bytes.byteLength) throw new Error('El archivo de audio está vacío.');
+        ensureSession(session);
+        partial.create({ overwrite: true });
+        partial.write(new Uint8Array(bytes));
       }
 
-      const pending = pendingUrlRequestsRef.current.get(attachmentId);
-
-      if (pending) {
-        return pending;
-      }
-
-      const request = fileService
-        .downloadFile({
-          attachmentId,
-        })
-        .then((result) => {
-          urlCacheRef.current.set(attachmentId, {
-            url: result.url,
-            expiresAt: Date.now() + URL_TTL,
-          });
-
-          return result.url;
-        })
-        .finally(() => {
-          pendingUrlRequestsRef.current.delete(attachmentId);
-        });
-
-      pendingUrlRequestsRef.current.set(attachmentId, request);
-
-      return request;
-    },
-    [getCachedUrl],
-  );
-
-  /**
-   * Return the local URI if the file
-   * already exists.
-   */
-  const getLocalUri = useCallback(
-    (attachmentId: string, fileName: string) => {
-      const file = getLocalFile(attachmentId, fileName);
-
-      if (file.exists) return file.uri;
-
-      // Includes previously downloaded attachments and voice notes.
-      const privateFile = getLocalFile(attachmentId, fileName, privateAttachmentsDirectory);
-      return privateFile.exists ? privateFile.uri : undefined;
-    },
-    [getLocalFile],
-  );
-
-  /**
-   * Return the current download state.
-   */
-  const getDownloadState = useCallback(
-    (attachmentId: string) => {
-      return (
-        downloadStates.get(attachmentId) ?? {
-          isDownloading: false,
-          isDownloaded: false,
-          error: null,
-        }
-      );
-    },
-    [downloadStates],
-  );
-
-  /**
-   * Clear the current error.
-   */
-  const clearError = useCallback((attachmentId: string) => {
-    setDownloadStates((previous) => {
-      const next = new Map(previous);
-
-      const current = next.get(attachmentId);
-
-      if (!current) {
-        return next;
-      }
-
-      next.set(attachmentId, {
-        ...current,
-        error: null,
-      });
-
-      return next;
-    });
-  }, []);
-
-  const downloadAttachment = useCallback(
-    async (
-      attachmentId: string,
-      fileName: string,
-      { keepForPlayback = false, audioFallback }: AttachmentDownloadOptions = {},
-    ) => {
-      const forceAudioFallback = audioFallback === 'always';
-      if (!forceAudioFallback) {
-        const localUri = getLocalUri(attachmentId, fileName);
-        if (localUri) return localUri;
-      }
-
-      const pending = pendingDownloadsRef.current.get(attachmentId);
-      if (pending) {
-        if (!forceAudioFallback || pending.forceAudioFallback) return pending.promise;
-        // Let any ordinary transfer finish before replacing its file.
-        await pending.promise.catch(() => undefined);
-        const recovery = pendingDownloadsRef.current.get(attachmentId);
-        if (recovery) return recovery.promise;
-      }
-
-      const localUri = forceAudioFallback ? getLocalUri(attachmentId, fileName) : undefined;
-
-      setDownloadStates((previous) =>
-        new Map(previous).set(attachmentId, {
-          isDownloading: true,
-          isDownloaded: false,
-          error: null,
-        }),
-      );
-
-      const download = Promise.resolve().then(async () => {
+      if (audioFallback === 'always') {
+        await downloadAudio();
+      } else {
         try {
-          const directory = localUri
-            ? new File(localUri).parentDirectory
-            : keepForPlayback ? privateAttachmentsDirectory : cachedAttachmentsDirectory;
-          directory.create({ idempotent: true, intermediates: true });
-          const file = getLocalFile(attachmentId, fileName, directory);
-          const partial = new File(directory, `${file.name}.part`);
-
-          async function downloadAudio() {
-            const bytes = await fileService.downloadAudioBytes(attachmentId);
-            if (!bytes.byteLength) throw new Error('El archivo de audio está vacío.');
-            partial.create({ overwrite: true });
-            partial.write(new Uint8Array(bytes));
-          }
-
-          try {
-            if (forceAudioFallback) {
-              await downloadAudio();
-            } else {
-              try {
-                const url = await getDownloadUrl(attachmentId);
-                await File.downloadFileAsync(url, partial, { idempotent: true });
-                if (audioFallback && !partial.size) throw new Error('El archivo de audio está vacío.');
-              } catch (error) {
-                urlCacheRef.current.delete(attachmentId);
-                if (!audioFallback) throw error;
-                await downloadAudio();
-              }
-            }
-
-            // Keep an existing file until the replacement has been downloaded in full.
-            if (file.exists) file.delete();
-            partial.move(file);
-          } catch (error) {
-            if (partial.exists) partial.delete();
-            throw error;
-          }
-
-          setDownloadStates((previous) =>
-            new Map(previous).set(attachmentId, {
-              isDownloading: false,
-              isDownloaded: true,
-              error: null,
-            }),
-          );
-
-          return file.uri;
+          const { url } = await fileService.downloadFile({ attachmentId }, session);
+          ensureSession(session);
+          await File.downloadFileAsync(url, partial, { idempotent: true });
+          if (!partial.size) throw new Error('El archivo está vacío.');
         } catch (error) {
-          setDownloadStates((previous) =>
-            new Map(previous).set(attachmentId, {
-              isDownloading: false,
-              isDownloaded: false,
-              error: error instanceof Error ? error.message : 'Error al descargar el archivo.',
-            }),
-          );
-          throw error;
-        } finally {
-          pendingDownloadsRef.current.delete(attachmentId);
+          if (!audioFallback || session.aborted) throw error;
+          await downloadAudio();
         }
-      });
+      }
 
-      pendingDownloadsRef.current.set(attachmentId, { promise: download, forceAudioFallback });
-      return download;
-    },
-    [getDownloadUrl, getLocalFile, getLocalUri],
-  );
+      ensureSession(session);
+      const backup = new File(directory, `previous-${file.name}`);
+      if (file.exists) {
+        if (backup.exists) backup.delete();
+        new File(file.uri).move(backup);
+      }
+      try {
+        partial.move(file);
+      } catch (error) {
+        if (backup.exists && !file.exists) backup.move(file);
+        throw error;
+      }
+      if (backup.exists) backup.delete();
+      return file.uri;
+    } finally {
+      if (partial.exists && partial.uri !== file.uri) partial.delete();
+    }
+  } finally {
+    const next = transferSlots.shift();
+    if (next) next();
+    else activeTransfers--;
+  }
+}
+
+export function AttachmentProvider({ children }: { children: ReactNode }) {
+  const { user } = useUserContext();
+  const accountId = user?.id;
+
+  useEffect(() => {
+    if (!accountId) return;
+    const userId = accountId;
+    function cleanAttachments() {
+      try {
+        removeExpiredAttachments(userId);
+      } catch {
+        // Cleanup can retry the next time the app comes to the foreground.
+      }
+    }
+
+    cleanAttachments();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') cleanAttachments();
+    });
+    const interval = setInterval(() => {
+      if (AppState.currentState === 'active') cleanAttachments();
+    }, 60 * 60 * 1000);
+    return () => {
+      subscription.remove();
+      clearInterval(interval);
+    };
+  }, [accountId]);
+
+  const getLocalUri = useCallback((attachmentId: string, fileName: string) => {
+    if (!accountId) return undefined;
+    try {
+      return readLocalAttachment(accountId, attachmentId, fileName);
+    } catch {
+      return undefined;
+    }
+  }, [accountId]);
+
+  const downloadAttachment = useCallback(async (
+    attachmentId: string,
+    fileName: string,
+    { audioFallback }: AttachmentDownloadOptions = {},
+  ) => {
+    if (!accountId) throw new Error('Inicia sesión para abrir el adjunto.');
+    const forceAudioFallback = audioFallback === 'always';
+    if (!forceAudioFallback) {
+      const uri = getLocalUri(attachmentId, fileName);
+      if (uri) return uri;
+    }
+
+    const session = attachmentSession(accountId);
+    let pending = transfers.get(session);
+    if (!pending) {
+      pending = new Map();
+      transfers.set(session, pending);
+    }
+    const inProgress = pending.get(attachmentId);
+    if (inProgress) {
+      if (!forceAudioFallback || inProgress.forceAudioFallback) return inProgress.promise;
+      await inProgress.promise.catch(() => {});
+      ensureSession(session);
+      pending = transfers.get(session) ?? new Map();
+      transfers.set(session, pending);
+      const recovery = pending.get(attachmentId);
+      if (recovery) return recovery.promise;
+    }
+
+    const requests = pending;
+    const promise = transferAttachment(accountId, attachmentId, fileName, audioFallback, session).finally(() => {
+      requests.delete(attachmentId);
+      if (!requests.size) transfers.delete(session);
+    });
+    requests.set(attachmentId, { promise, forceAudioFallback });
+    return promise;
+  }, [accountId, getLocalUri]);
 
   return (
-    <AttachmentContext.Provider
-      value={{
-        getDownloadUrl,
-        getCachedUrl,
-        downloadAttachment,
-        getLocalUri,
-        getDownloadState,
-        clearError,
-      }}
-    >
+    <AttachmentContext.Provider value={{ downloadAttachment, getLocalUri }}>
       {children}
     </AttachmentContext.Provider>
   );
-}
-
-function getFileExtension(fileName: string) {
-  const lastDotIndex = fileName.lastIndexOf('.');
-
-  if (lastDotIndex === -1 || lastDotIndex === fileName.length - 1) {
-    return '';
-  }
-
-  return fileName
-    .slice(lastDotIndex + 1)
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
 }

@@ -23,7 +23,9 @@ export function MessageAttachmentDownload({ attachment }: { attachment: FileAtta
     setError(null);
 
     try {
-      const uri = await downloadAttachment(id, fileName);
+      const uri = contentType.startsWith('audio/')
+        ? await downloadAttachment(id, fileName, { audioFallback: 'on-error' })
+        : await downloadAttachment(id, fileName);
       const saved = await saveAttachmentToPhone(uri, fileName, contentType);
       setStatus(saved ? 'saved' : 'idle');
     } catch (error) {

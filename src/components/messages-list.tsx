@@ -44,6 +44,7 @@ import type {
 import type { ListRenderItem, ViewToken } from 'react-native';
 
 const PAGE_SIZE = 20;
+const shortAudioLimit = 1024 * 1024;
 const INITIAL_SCROLL_DELAY = 500;
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 5, minimumViewTime: 120 };
 
@@ -139,7 +140,10 @@ export function MessageList() {
             ({ isViewable, item }) =>
               isViewable &&
               (item.location ||
-                item.attachments?.some(({ contentType }) => contentType.startsWith('image/'))),
+                item.attachments?.some(({ contentType, size }) =>
+                  contentType.startsWith('image/') ||
+                  (contentType.startsWith('audio/') && size <= shortAudioLimit),
+                )),
           )
           .map(({ item }) => item.messageId || item.id),
       );
@@ -771,7 +775,7 @@ type MessageAttachmentProps = {
 };
 
 function MessageAttachment({ attachment, isVoiceMessage, visible }: MessageAttachmentProps) {
-  const { contentType, id, fileName } = attachment;
+  const { contentType, id, fileName, size } = attachment;
   const isAudio = contentType.startsWith('audio/');
   // Recorded voice messages have a fixed caption and a generated filename.
   const isVoiceNote = isAudio && (
@@ -784,7 +788,14 @@ function MessageAttachment({ attachment, isVoiceMessage, visible }: MessageAttac
   } else if (contentType.startsWith('video/')) {
     preview = <VideoAttachment attachmentId={id} fileName={fileName} />;
   } else if (isAudio) {
-    preview = <AudioAttachment attachmentId={id} fileName={fileName} isVoiceNote={isVoiceNote} />;
+    preview = (
+      <AudioAttachment
+        attachmentId={id}
+        fileName={fileName}
+        isVoiceNote={isVoiceNote}
+        prefetch={visible && size <= shortAudioLimit}
+      />
+    );
   } else {
     preview = <FileAttachment attachmentId={id} fileName={fileName} contentType={contentType} />;
   }

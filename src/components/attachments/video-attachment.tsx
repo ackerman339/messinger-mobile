@@ -57,15 +57,16 @@ function VideoViewer({
   fileName,
   onClose,
 }: VideoAttachmentProps & { onClose: () => void }) {
-  const { getDownloadUrl, getLocalUri } = useAttachmentContext();
+  const { downloadAttachment, getLocalUri } = useAttachmentContext();
   const [source, setSource] = useState(() => getLocalUri(attachmentId, fileName));
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const showPlaybackError = useCallback(() => setFailed(true), []);
 
   useEffect(() => {
     if (source) return;
     let cancelled = false;
-    void getDownloadUrl(attachmentId).then(
+    void downloadAttachment(attachmentId, fileName).then(
       (uri) => {
         if (!cancelled) setSource(uri);
       },
@@ -76,16 +77,23 @@ function VideoViewer({
     return () => {
       cancelled = true;
     };
-  }, [attachmentId, getDownloadUrl, source]);
+  }, [attachmentId, attempt, downloadAttachment, fileName, source]);
 
   return (
     <Modal visible animationType='fade' onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: 'black' }}>
         <YStack flex={1} justify='center'>
           {failed ? (
-            <Text text='center' color='white' accessibilityRole='alert'>
-              No se pudo cargar el video.
-            </Text>
+            <Pressable
+              accessibilityRole='button'
+              onPress={() => {
+                setSource(undefined);
+                setFailed(false);
+                setAttempt((previous) => previous + 1);
+              }}
+            >
+              <Text text='center' color='white'>Reintentar video</Text>
+            </Pressable>
           ) : source ? (
             <VideoPlayback uri={source} onError={showPlaybackError} />
           ) : (

@@ -1,6 +1,5 @@
 export const ACCESS_TOKEN_KEY = 'accessToken';
 export const REFRESH_TOKEN_KEY = 'refreshToken';
-export const URL_TTL = 47 * 60 * 60 * 1000;
 
 export const MAX_GROUP_MEMBERS = 50;
 export const MAX_GROUP_CALL_PARTICIPANTS = 50;

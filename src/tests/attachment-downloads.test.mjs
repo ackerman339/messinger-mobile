@@ -114,24 +114,43 @@ test('pressing Descargar exports the local file and waits for the phone save to 
 function audioDownloadFixture({ existing = false, failTransfer = false, failRecovery = false } = {}) {
   const events = [];
   const files = new Map();
-  const path = 'documents/attachments/id.m4a';
-  if (existing) files.set(path, [0]);
+  const server = encodeURIComponent(process.env.EXPO_PUBLIC_API_URL ?? 'default');
+  const path = `documents/attachment-store/${server}/account-alice/id.m4a`;
+  const savedAt = Date.now();
+  const dates = new Map();
+  if (existing) {
+    files.set(path, [0]);
+    dates.set(path, savedAt);
+  }
 
   class Directory {
-    constructor(root, name) {
-      this.uri = `${root}/${name}`;
+    constructor(root, ...children) {
+      this.uri = [root.uri ?? root, ...children].join('/');
+    }
+    get exists() {
+      return [...files.keys()].some((path) => path.startsWith(this.uri + '/'));
     }
     create() {}
+    list() {
+      return [...files.keys()].filter((path) => path.startsWith(this.uri + '/'))
+        .map((path) => new File(path));
+    }
+    delete() {
+      for (const file of this.list()) file.delete();
+    }
   }
 
   class File {
     constructor(directory, name) {
       this.uri = name ? `${directory.uri}/${name}` : directory;
       this.name = this.uri.split('/').at(-1);
-      this.parentDirectory = { uri: this.uri.replace(/\/[^/]+$/, ''), create() {} };
+      this.parentDirectory = new Directory(this.uri.replace(/\/[^/]+$/, ''));
     }
     get exists() {
       return files.has(this.uri);
+    }
+    get modificationTime() {
+      return dates.get(this.uri);
     }
     get size() {
       return files.get(this.uri)?.length;
@@ -141,6 +160,7 @@ function audioDownloadFixture({ existing = false, failTransfer = false, failReco
       files.set(destination.uri, []);
       if (failTransfer) throw new Error('R2 transfer failed');
       files.set(destination.uri, [1]);
+      dates.set(destination.uri, Date.now());
       return destination;
     }
     create() {
@@ -148,23 +168,32 @@ function audioDownloadFixture({ existing = false, failTransfer = false, failReco
     }
     write(bytes) {
       files.set(this.uri, [...bytes]);
+      dates.set(this.uri, Date.now());
     }
     move(target) {
       assert.equal(target.exists, false);
       files.set(target.uri, files.get(this.uri));
+      dates.set(target.uri, dates.get(this.uri));
       this.delete();
     }
     delete() {
       files.delete(this.uri);
+      dates.delete(this.uri);
     }
   }
 
+  const filesystem = { Directory, File, Paths: { cache: 'cache', document: 'documents' } };
+  const storage = loadComponent('../services/attachment-storage.ts', {
+    'expo-file-system': filesystem,
+    'react-native': { Platform: { OS: 'android' } },
+  });
   const { AttachmentProvider } = loadComponent('../providers/attachment-provider.tsx', {
-    'expo-file-system': { Directory, File, Paths: { cache: 'cache', document: 'documents' } },
+    'expo-file-system': filesystem,
+    '@/src/services/attachment-storage': storage,
+    '@/src/contexts/user-context': { useUserContext: () => ({ user: { id: 'alice' } }) },
     react: {
       useCallback: (callback) => callback,
-      useRef: (current) => ({ current }),
-      useState: (initial) => [initial, () => {}],
+      useEffect() {},
     },
     '@/src/contexts/attachment-context': { AttachmentContext: { Provider: 'Provider' } },
     '@/src/services/files': {
@@ -180,10 +209,9 @@ function audioDownloadFixture({ existing = false, failTransfer = false, failReco
   });
   const context = AttachmentProvider({}).props.value;
   const download = (audioFallback) => context.downloadAttachment('id', 'note.m4a', {
-    keepForPlayback: true,
     audioFallback,
   });
-  return { download, events, files, path };
+  return { download, events, files, dates, path, storage };
 }
 
 test('an R2 download failure saves the complete API response for offline playback', async () => {
@@ -206,4 +234,22 @@ test('native recovery replaces a broken cached copy only after receiving new dat
   const failed = audioDownloadFixture({ existing: true, failRecovery: true });
   await assert.rejects(failed.download('always'), /API transfer failed/);
   assert.deepEqual([...failed.files], [[failed.path, [0]]]);
+});
+
+test('expiration deletes the app copy and keeps the exported file', async () => {
+  const { download, events, files, dates, path, storage } = audioDownloadFixture({ existing: true });
+  const exported = 'downloads/Descargas Pulse/note.m4a';
+  files.set(exported, [0]);
+  dates.set(path, Date.now() - 72 * 60 * 60 * 1000);
+
+  assert.equal(storage.readLocalAttachment('alice', 'id', 'note.m4a'), undefined);
+  storage.removeExpiredAttachments('alice');
+  assert.equal(files.has(path), false);
+  assert.deepEqual(files.get(exported), [0]);
+
+  assert.equal(await download(), path);
+  assert.deepEqual(events, ['signed-r2']);
+  assert.equal(storage.readLocalAttachment('bob', 'id', 'note.m4a'), undefined);
+  storage.clearAttachmentAccount('alice');
+  assert.deepEqual([...files], [[exported, [0]]]);
 });

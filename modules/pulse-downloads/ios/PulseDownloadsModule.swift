@@ -12,6 +12,18 @@ public final class PulseDownloadsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("PulseDownloads")
 
+    Function("attachmentDirectory") { () throws -> String in
+      let manager = FileManager.default
+      var directory = try manager.url(
+        for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+      ).appendingPathComponent("PulseAttachments", isDirectory: true)
+      try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try directory.setResourceValues(values)
+      return directory.absoluteString
+    }
+
     AsyncFunction("save") { (source: URL, fileName: String, _: String, promise: Promise) in
       self.fileQueue.async {
         if let location = self.savedDirectory(), location.startAccessingSecurityScopedResource() {
