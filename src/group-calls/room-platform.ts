@@ -1,4 +1,4 @@
-import { DisconnectReason, Room, RoomEvent } from 'livekit-client';
+import { DefaultReconnectPolicy, DisconnectReason, Room, RoomEvent } from 'livekit-client';
 import { AppState, NativeModules, Platform } from 'react-native';
 import { requestRecordingPermissionsAsync } from 'expo-audio';
 import { requestCameraPermissionsAsync } from 'expo-image-picker';
@@ -35,7 +35,8 @@ export function createGroupRoom(
   onParticipantConnected: () => void,
 ) {
   getLiveKitNative();
-  return new Room({ adaptiveStream: { pixelDensity: 'screen' }, dynacast: true })
+  const reconnectPolicy = new DefaultReconnectPolicy([0, 300, 1200, 2700, 4000, 5000]);
+  return new Room({ adaptiveStream: { pixelDensity: 'screen' }, dynacast: true, reconnectPolicy })
     .on(RoomEvent.Disconnected, (reason) => {
       if (
         reason === DisconnectReason.ROOM_DELETED ||
@@ -44,6 +45,7 @@ export function createGroupRoom(
         onDisconnected('room-ended');
       } else if (
         reason === DisconnectReason.PARTICIPANT_REMOVED ||
+        reason === DisconnectReason.DUPLICATE_IDENTITY ||
         reason === DisconnectReason.CLIENT_INITIATED
       ) {
         onDisconnected('left');

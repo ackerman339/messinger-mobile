@@ -1,5 +1,4 @@
 import { hasGroupCall } from '../group-calls/occupancy';
-import { randomUUID } from 'expo-crypto';
 import { createCallSession } from '../state/call-session';
 import { isTerminal } from '../types/call';
 import { wsClient } from '@/src/clients/websocket-client';
@@ -92,12 +91,7 @@ export function createCallEventHandlers(
       return;
     }
     if (data.shouldInitiateNegotiation && !session.negotiationRequest && !session.negotiation) {
-      session.negotiationRequest = randomUUID();
-      wsClient.emit('CALL_NEGOTIATION_INIT', {
-        callId: data.callId,
-        requestId: session.negotiationRequest,
-        type: 'INITIAL',
-      });
+      negotiation.requestNegotiation(session, 'INITIAL');
     }
   }
 
@@ -150,6 +144,11 @@ export function createCallEventHandlers(
     }
     const call = data.call;
     session.view.callId = call.callId;
+    session.signalingLostAt = undefined;
+    session.peerAvailable = call.peerAvailable;
+    if (call.isSelectedConnection && wsClient.connectionId) {
+      session.connectionIds = [wsClient.connectionId];
+    }
     const notificationAction = session.notificationAction;
     const wasInspecting =
       session.view.incoming && session.view.status === 'requesting' && !notificationAction;
@@ -177,6 +176,7 @@ export function createCallEventHandlers(
       connectedAt: call.connectedAt,
       expiresAt: call.expiresAt ?? session.deadline,
     });
+    lifecycle.updateConnectionNotice(session);
     if (!call.isSelectedConnection) {
       lifecycle.cleanup(session);
       if (call.status === 'accepted' || call.status === 'connected') {
@@ -209,7 +209,11 @@ export function createCallEventHandlers(
     }
     if (data.negotiation && call.isSelectedConnection) {
       if (session.negotiation?.negotiationId !== data.negotiation.negotiationId) {
-        negotiation.setNegotiation(session, data.negotiation);
+        const current = data.negotiation;
+        negotiation.setNegotiation(session, current);
+        if (current.isOfferer && current.status === 'PENDING') {
+          negotiation.createOffer(session, current);
+        }
       } else {
         session.negotiation.status = data.negotiation.status;
       }
@@ -222,6 +226,7 @@ export function createCallEventHandlers(
         negotiation.receive(session, 'CALL_OFFER', offer);
       }
     }
+    if (call.isSelectedConnection) negotiation.syncMedia(session, data);
   }
   return {
     handleCreated,

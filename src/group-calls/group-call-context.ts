@@ -14,6 +14,7 @@ export type GroupCallView = {
   call: GroupCall;
   room: Room;
   preparingMedia: boolean;
+  reconnecting?: boolean;
   initialMediaError?: string;
 };
 

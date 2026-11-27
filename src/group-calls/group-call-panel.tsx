@@ -29,7 +29,7 @@ function ConnectedPanel({
   minimized: boolean;
   setMinimized: (minimized: boolean) => void;
 }) {
-  const { room, call, title, preparingMedia, initialMediaError } = view;
+  const { room, call, title, preparingMedia, initialMediaError, reconnecting } = view;
   const { canEnd, ending, end, leave, error } = useGroupCall();
   const {
     state,
@@ -42,11 +42,11 @@ function ConnectedPanel({
   } = useGroupRoom(room);
   const { VideoTrack } = getLiveKitNative();
   const { top, bottom } = useSafeAreaInsets();
-  const connected = state === ConnectionState.Connected;
+  const connected = !reconnecting && state === ConnectionState.Connected;
   const video = call.media === 'video';
   const status = connected
     ? `${participants.length}/${MAX_GROUP_CALL_PARTICIPANTS} en la llamada`
-    : state === ConnectionState.Reconnecting ||
+    : reconnecting || state === ConnectionState.Reconnecting ||
         state === ConnectionState.SignalReconnecting
       ? 'Reconectando…'
       : 'Conectando…';

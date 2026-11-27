@@ -10,7 +10,7 @@ globalThis.__notificationTest = {
 globalThis.__callerName = { emit: (...args) => sent.push(args), presented };
 const load = createNotificationLoader({
   '/clients/websocket-client.ts': 'export const wsClient = globalThis.__callerName;',
-  '/state/call-session.ts': 'export function createCallSession(view, requestId) { return { view, requestId, closed: false, nextSync: 0 }; }',
+  '/state/call-session.ts': 'export function createCallSession(view, requestId) { return { view, requestId, closed: false, connectionIds: [], nextSync: 0 }; }',
   '/services/call-audio-ownership.ts': 'export async function releaseChatRecorderForCall() {}',
   '/services/call-permissions.ts': 'export async function requestCallPermissions() {}',
   '/services/native-call-media.ts': 'export async function startCallMedia() {}',

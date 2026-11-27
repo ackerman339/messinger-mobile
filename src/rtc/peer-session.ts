@@ -117,9 +117,15 @@ export function createPeerSession() {
             if (active()) console.warn('[calls] remote-stream-binding-failed');
           });
       });
-      connection.addEventListener('connectionstatechange', () => {
-        if (active()) callbacks.onConnectionState(connection.connectionState);
-      });
+      function publishConnectionState() {
+        if (!active()) return;
+        const ice = connection.iceConnectionState;
+        callbacks.onConnectionState(
+          ice === 'disconnected' || ice === 'failed' ? ice : connection.connectionState,
+        );
+      }
+      connection.addEventListener('connectionstatechange', publishConnectionState);
+      connection.addEventListener('iceconnectionstatechange', publishConnectionState);
       captured.getTracks().forEach((track) => {
         connection.addTrack(track, captured);
         track.onended = () => {
@@ -178,8 +184,18 @@ export function createPeerSession() {
     preparing = undefined;
   }
 
+  async function refreshIceServers(connection: RTCPeerConnection) {
+    try {
+      const iceServers = await getIceServers(4000);
+      if (peer === connection) connection.setConfiguration({ iceServers });
+    } catch {
+      // The peer can still retry with its existing ICE servers.
+    }
+  }
+
   return {
     prepare,
+    refreshIceServers,
     toggle,
     switchCamera,
     close,

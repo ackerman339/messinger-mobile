@@ -8,7 +8,56 @@ import type { CallMedia, CallStatus } from '../types/call';
 import { releaseChatRecorderForCall } from './call-audio-ownership';
 import { requestCallPermissions } from './call-permissions';
 import { startCallMedia } from './native-call-media';
+const RECONNECTING_NOTICE = 'Reconectando…';
+const SIGNALING_TIMEOUT_MS = 65_000;
+
 export function createCallLifecycle(store: CallStore) {
+  const pendingEndings = new Map<string, { expiresAt: number; nextAttempt: number }>();
+
+  function flushPendingEndings(now = Date.now()) {
+    for (const [callId, ending] of pendingEndings) {
+      if (now >= ending.expiresAt) {
+        pendingEndings.delete(callId);
+      } else if (wsClient.authenticated !== false && now >= ending.nextAttempt) {
+        ending.nextAttempt = now + 5000;
+        wsClient.emit('CALL_END', { callId });
+      }
+    }
+  }
+
+  function confirmEnd(callId: string) {
+    pendingEndings.delete(callId);
+  }
+
+  function clearPendingEndings() {
+    pendingEndings.clear();
+  }
+
+  function rememberConnection(session: Session) {
+    const id = wsClient.connectionId;
+    if (id && !session.connectionIds.includes(id)) {
+      // Keep prior sockets until the server confirms the transfer.
+      session.connectionIds = [
+        ...session.connectionIds.slice(0, 1),
+        ...session.connectionIds.slice(1).slice(-6),
+        id,
+      ];
+    }
+  }
+
+  function updateConnectionNotice(session: Session) {
+    if (session.view.status !== 'accepted' && session.view.status !== 'connected') return;
+    const reconnecting =
+      session.signalingLostAt !== undefined ||
+      session.mediaDisconnectedAt !== undefined ||
+      session.peerAvailable === false;
+    if (reconnecting && session.view.notice !== RECONNECTING_NOTICE) {
+      store.publish(session, { notice: RECONNECTING_NOTICE });
+    } else if (!reconnecting && session.view.notice === RECONNECTING_NOTICE) {
+      store.publish(session, { notice: undefined });
+    }
+  }
+
   function start(
     participantId: string,
     media: CallMedia,
@@ -36,6 +85,7 @@ export function createCallLifecycle(store: CallStore) {
     store.setSession(session);
     store.publish(session);
     session.callerName = callerName?.trim().slice(0, 100) || undefined;
+    rememberConnection(session);
     wsClient.emit('CALL_INIT', {
       ...(session.view.conversationId
         ? { conversationId: session.view.conversationId }
@@ -161,8 +211,10 @@ export function createCallLifecycle(store: CallStore) {
           }
           // Establish microphone eligibility while the user-facing activity is visible.
           await startCallMedia(session.view.callId, session.view.media);
-          if (store.live(session) && session.view.status === 'ringing')
+          if (store.live(session) && session.view.status === 'ringing') {
+            rememberConnection(session);
             wsClient.emit('CALL_ACCEPT', { callId: session.view.callId });
+          }
         }
       } catch (error) {
         if (store.live(session)) fail(session, error);
@@ -178,9 +230,13 @@ export function createCallLifecycle(store: CallStore) {
     session.cancelled = true;
     cleanup(session);
     if (session.view.callId) {
-      wsClient.emit(reject ? 'CALL_REJECT' : 'CALL_END', {
-        callId: session.view.callId,
-      });
+      const { callId, status } = session.view;
+      if (!reject && (status === 'accepted' || status === 'connected')) {
+        pendingEndings.set(callId, { expiresAt: Date.now() + SIGNALING_TIMEOUT_MS, nextAttempt: 0 });
+        flushPendingEndings();
+      } else {
+        wsClient.emit(reject ? 'CALL_REJECT' : 'CALL_END', { callId });
+      }
       finish(session, reject ? 'rejected' : 'ended');
     } else {
       store.publish(session, { ending: true, notice: 'Cancelando llamada…' });
@@ -255,32 +311,40 @@ export function createCallLifecycle(store: CallStore) {
   }
 
   function sync(session: Session) {
-    if (session.closed) {
-      return;
-    }
+    if (session.closed || wsClient.authenticated === false) return;
+    rememberConnection(session);
     session.syncId = randomUUID();
     session.nextSync = Date.now() + 5000;
+    const previousConnectionIds = session.connectionIds.filter((id) => id !== wsClient.connectionId);
+    const data = {
+      syncId: session.syncId,
+      ...(previousConnectionIds.length ? { previousConnectionIds } : {}),
+    };
     if (session.view.callId) {
-      wsClient.emit('CALL_SYNC', {
-        syncId: session.syncId,
-        callId: session.view.callId,
-      });
-    } else {
-      if (session.requestId) {
-        wsClient.emit('CALL_SYNC', {
-          syncId: session.syncId,
-          requestId: session.requestId,
-        });
-      }
+      wsClient.emit('CALL_SYNC', { ...data, callId: session.view.callId });
+    } else if (session.requestId) {
+      wsClient.emit('CALL_SYNC', { ...data, requestId: session.requestId });
     }
   }
 
   function tick() {
+    const now = Date.now();
+    flushPendingEndings(now);
     const session = store.getSession();
     if (!session || session.closed) {
       return;
     }
-    const now = Date.now();
+    if (
+      (session.view.status === 'accepted' || session.view.status === 'connected') &&
+      wsClient.authenticated === false
+    ) {
+      session.signalingLostAt ??= now;
+      updateConnectionNotice(session);
+      if (now - session.signalingLostAt >= SIGNALING_TIMEOUT_MS) {
+        finish(session, 'failed', 'Se perdió la conexión de la llamada.');
+        return;
+      }
+    }
     if (
       session.view.incoming &&
       (session.view.status === 'ringing' ||
@@ -316,6 +380,7 @@ export function createCallLifecycle(store: CallStore) {
       ) {
         // The first event may precede the native socket's authentication handshake.
         session.nextSync = now + 5000;
+        rememberConnection(session);
         wsClient.emit('CALL_INIT', {
           ...(session.view.conversationId
             ? { conversationId: session.view.conversationId }
@@ -339,9 +404,13 @@ export function createCallLifecycle(store: CallStore) {
       wsClient.emit('CALL_TIMEOUT', { callId: session.view.callId! });
       sync(session);
     }
-    if (!store.live(session) || !session.negotiation) {
-      return;
-    }
+    if (
+      !store.live(session) ||
+      !session.negotiation ||
+      wsClient.authenticated === false ||
+      session.signalingLostAt !== undefined ||
+      session.peerAvailable === false
+    ) return;
     const result = session.delivery.retry(
       session.view.callId!,
       session.negotiation.negotiationId,
@@ -415,6 +484,10 @@ export function createCallLifecycle(store: CallStore) {
     switchCamera,
     setHeld,
     sync,
+    updateConnectionNotice,
+    flushPendingEndings,
+    confirmEnd,
+    clearPendingEndings,
     tick,
     cleanup,
     finish,
