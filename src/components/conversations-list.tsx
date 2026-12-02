@@ -196,7 +196,7 @@ function ConversationListContent() {
       {activeTab === 'contacts' && <ContactsList />}
       {activeTab === 'statuses' && <StatusesPanel feed={feed} />}
       <Text color='red' fontSize='$1'>
-        APK version 1.7.2
+        APK version 1.8.0
       </Text>
       <XStack
         accessibilityRole='tablist'

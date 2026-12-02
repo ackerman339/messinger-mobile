@@ -21,14 +21,14 @@ interface PeerCallbacks {
 
 function release(stream?: MediaStream) {
   if (!stream) return;
-  stream.getTracks().forEach((track) => {
+  const ownedTracks = stream.getTracks().filter((track) => !track.remote);
+  ownedTracks.forEach((track) => {
     track.onended = null;
-    if (!track.remote) {
-      track.stop();
-      track.release();
-    }
+    track.stop();
   });
+  // WebRTC detaches each track from the stream by id before disposing the stream.
   stream.release(false);
+  ownedTracks.forEach((track) => track.release());
 }
 
 /** Android media resources, independent of signaling and React components. */
@@ -175,13 +175,13 @@ export function createPeerSession() {
 
   function close() {
     generation++;
+    // The synthetic stream still needs its remote tracks to exist while it detaches them.
+    release(streamless);
     peer?.close();
     peer = undefined;
+    release(local);
     if (mediaCallId) stopCallMedia(mediaCallId);
     mediaCallId = undefined;
-    release(local);
-    // PeerConnection owns native remote streams. Only release the synthetic fallback ourselves.
-    release(streamless);
     streamless = undefined;
     streamlessRevision++;
     local = undefined;

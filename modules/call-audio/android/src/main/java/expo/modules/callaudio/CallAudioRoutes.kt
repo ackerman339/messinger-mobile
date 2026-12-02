@@ -3,6 +3,7 @@ package expo.modules.callaudio
 import android.content.Context
 import android.media.*
 import android.os.*
+import android.util.Log
 
 /** Communication audio starts only after the user accepts and microphone permission is granted. */
 internal object CallAudioRoutes {
@@ -132,28 +133,46 @@ internal object CallAudioRoutes {
   fun stop(id: String) {
     if (callId != id) return
     val manager = audio
+    val request = focus
     callId = null
     audio = null
-    if (proximity?.isHeld == true)
-      proximity?.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
-    proximity = null
-    manager?.unregisterAudioDeviceCallback(devices)
-    if (Build.VERSION.SDK_INT >= 31) manager?.clearCommunicationDevice()
-    else if (manager?.isBluetoothScoOn == true) {
-      manager.stopBluetoothSco()
-      manager.isBluetoothScoOn = false
-    }
-    focus?.let { manager?.abandonAudioFocusRequest(it) }
     focus = null
-    manager?.mode = previousMode
+    releaseProximity()
+    if (manager != null) {
+      releaseAudioResource("device callback") { manager.unregisterAudioDeviceCallback(devices) }
+      releaseAudioResource("communication device") {
+        if (Build.VERSION.SDK_INT >= 31) manager.clearCommunicationDevice()
+        else if (manager.isBluetoothScoOn) {
+          manager.stopBluetoothSco()
+          manager.isBluetoothScoOn = false
+        }
+      }
+      if (request != null)
+        releaseAudioResource("audio focus") { manager.abandonAudioFocusRequest(request) }
+      releaseAudioResource("audio mode") { manager.mode = previousMode }
+    }
     changed()
+  }
+
+  private fun releaseAudioResource(name: String, release: () -> Unit) {
+    try {
+      release()
+    } catch (error: RuntimeException) {
+      Log.w("PulseCallAudio", "Unable to release " + name, error)
+    }
+  }
+
+  private fun releaseProximity() {
+    val lock = proximity ?: return
+    proximity = null
+    releaseAudioResource("proximity wake lock") {
+      if (lock.isHeld) lock.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
+    }
   }
 
   fun setProximity(context: Context, enabled: Boolean) {
     if (!enabled) {
-      if (proximity?.isHeld == true)
-        proximity?.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
-      proximity = null
+      releaseProximity()
       return
     }
     if (callId == null) return

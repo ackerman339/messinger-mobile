@@ -217,6 +217,15 @@ internal object CallIncomingNotification {
       .build()
   }
 
+  fun stopping(context: Context): Notification {
+    channels(context)
+    return NotificationCompat.Builder(context, ONGOING_CHANNEL)
+      .setSmallIcon(android.R.drawable.sym_call_incoming)
+      .setContentTitle("pulse")
+      .setSilent(true)
+      .build()
+  }
+
   fun answer(context: Context, call: CallInfo) = response(context, call, "accept").send()
 
   fun reject(context: Context, call: CallInfo) = response(context, call, "reject").send()

@@ -280,6 +280,11 @@ test('hang-up drops late track and fallback completion callbacks and releases on
   peer.emitTrack(video);
   const pending = synthetic[0];
   const before = snapshots.length;
+  const releaseLocal = captured.release.bind(captured);
+  captured.release = (releaseTracks) => {
+    assert.ok(captured.getTracks().every((track) => track.stopped === 1 && track.released === 0));
+    releaseLocal(releaseTracks);
+  };
   session.close();
   flushNativeThroughStats();
   await flush();

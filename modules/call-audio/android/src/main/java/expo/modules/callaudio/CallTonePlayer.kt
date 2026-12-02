@@ -18,6 +18,7 @@ internal object CallTonePlayer {
   private var ready = false
   private var focused = false
   private val expire = Runnable { release() }
+  private val retryFocus = Runnable { requestOutgoingFocus() }
 
   fun startIncoming(context: Context, callId: String, expires: Long) {
     val manager = context.getSystemService(AudioManager::class.java)
@@ -53,7 +54,7 @@ internal object CallTonePlayer {
       id = callId
       deadline = expires
       main.removeCallbacks(expire)
-      main.postDelayed(expire, expires - System.currentTimeMillis())
+      main.postDelayed(expire, (expires - System.currentTimeMillis()).coerceAtLeast(1))
       return
     }
     release()
@@ -65,7 +66,7 @@ internal object CallTonePlayer {
       AudioAttributes.Builder()
         .setUsage(
           if (incoming) AudioAttributes.USAGE_NOTIFICATION_RINGTONE
-          else AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING
+          else AudioAttributes.USAGE_MEDIA
         )
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
@@ -86,7 +87,15 @@ internal object CallTonePlayer {
                   }
                   AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                     focused = false
-                    if (ready && tone.isPlaying) tone.pause()
+                    if (ready) {
+                      try {
+                        if (tone.isPlaying) tone.pause()
+                      } catch (error: IllegalStateException) {
+                        Log.w("PulseCallAudio", "Unable to pause ringtone", error)
+                        release()
+                        if (incoming) CallService.retryRingtone(callId)
+                      }
+                    }
                   }
                   AudioManager.AUDIOFOCUS_LOSS -> {
                     release()
@@ -98,10 +107,17 @@ internal object CallTonePlayer {
           )
           .build()
       focus = request
-      check(manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-        "Android no ha concedido el foco del timbre."
+      if (incoming) {
+        check(manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+          "Android no ha concedido el foco del timbre."
+        }
+        focused = true
       }
-      focused = true
+      context.resources
+        .openRawResourceFd(
+          if (incoming) R.raw.messinger_incoming_call else R.raw.messinger_outgoing_call
+        )
+        .use { tone.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
       tone.setAudioAttributes(attributes)
       tone.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
       tone.isLooping = true
@@ -120,17 +136,31 @@ internal object CallTonePlayer {
         }
         true
       }
-      context.resources
-        .openRawResourceFd(
-          if (incoming) R.raw.messinger_incoming_call else R.raw.messinger_outgoing_call
-        )
-        .use { tone.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
       main.postDelayed(expire, (expires - System.currentTimeMillis()).coerceAtLeast(1))
       tone.prepareAsync()
+      if (!incoming) requestOutgoingFocus()
     } catch (error: Exception) {
       release()
       Log.w("PulseCallAudio", "Unable to start ringtone", error)
       if (incoming) CallService.retryRingtone(callId)
+    }
+  }
+
+  private fun requestOutgoingFocus() {
+    val tone = player ?: return
+    val manager = audio ?: return
+    val request = focus ?: return
+    if (System.currentTimeMillis() >= deadline) {
+      release()
+      return
+    }
+    try {
+      focused = manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+      if (focused) resume(tone)
+      else main.postDelayed(retryFocus, 500)
+    } catch (error: RuntimeException) {
+      Log.w("PulseCallAudio", "Unable to request ringback audio focus", error)
+      release()
     }
   }
 
@@ -167,14 +197,28 @@ internal object CallTonePlayer {
 
   private fun release() {
     main.removeCallbacks(expire)
+    main.removeCallbacks(retryFocus)
     val old = player
+    val manager = audio
+    val request = focus
     player = null
     key = null
     ready = false
     focused = false
-    old?.release()
-    focus?.let { audio?.abandonAudioFocusRequest(it) }
     focus = null
     audio = null
+    try {
+      old?.release()
+    } catch (error: RuntimeException) {
+      Log.w("PulseCallAudio", "Unable to release ringtone player", error)
+    } finally {
+      if (request != null) {
+        try {
+          manager?.abandonAudioFocusRequest(request)
+        } catch (error: RuntimeException) {
+          Log.w("PulseCallAudio", "Unable to abandon ringtone audio focus", error)
+        }
+      }
+    }
   }
 }

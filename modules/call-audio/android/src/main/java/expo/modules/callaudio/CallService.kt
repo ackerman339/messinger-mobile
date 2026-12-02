@@ -29,6 +29,8 @@ class CallService : Service() {
   private var fullScreen = false
   private var ringtoneAttempts = 0
   private var cpu: PowerManager.WakeLock? = null
+  private var lastStartId = 0
+  private var foreground = false
   private val main = Handler(Looper.getMainLooper())
   private val expire = Runnable { end() }
   private val retryRing = Runnable {
@@ -51,6 +53,7 @@ class CallService : Service() {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    lastStartId = startId
     if (intent == null) {
       stopSelf()
       return START_NOT_STICKY
@@ -63,7 +66,11 @@ class CallService : Service() {
         closed.contains(data.id) ||
         (intent.action == INCOMING && data.deadline <= System.currentTimeMillis())
     ) {
-      if (call == null) stopSelf()
+      if (call == null) {
+        // Even an expired or cancelled start must fulfill startForegroundService().
+        publish(CallIncomingNotification.stopping(this))
+        stopIfIdle()
+      }
       return START_NOT_STICKY
     }
     if (
@@ -104,12 +111,17 @@ class CallService : Service() {
       owner = intent.getStringExtra("owner")
       phase = Phase.CONNECTING
       // Outgoing calls start while the activity is visible, before the caller backgrounds it.
-      publish(
-        CallIncomingNotification.ongoing(this, data),
-        microphone =
-          checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED,
-      )
+      val notice = CallIncomingNotification.ongoing(this, data)
+      try {
+        publish(
+          notice,
+          microphone = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
+        )
+      } catch (error: SecurityException) {
+        // The initiating activity can leave the foreground before this intent is delivered.
+        android.util.Log.w("PulseCallAudio", "Microphone unavailable while starting outgoing call", error)
+        publish(notice)
+      }
       holdCpu(65_000)
       main.removeCallbacks(expire)
       main.postDelayed(expire, 60_000)
@@ -138,6 +150,13 @@ class CallService : Service() {
           (if (microphone) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0),
       )
     else startForeground(NOTICE_ID, notice)
+    foreground = true
+  }
+
+  private fun removeForeground() {
+    if (!foreground) return
+    foreground = false
+    stopForeground(STOP_FOREGROUND_REMOVE)
   }
 
   internal fun answer(id: String, actor: String) {
@@ -178,6 +197,16 @@ class CallService : Service() {
   }
 
   private fun end() {
+    releaseCall()
+    stopIfIdle()
+  }
+
+  private fun stopIfIdle() {
+    // A newer start may already be queued. Let Android deliver it before stopping the service.
+    if (stopSelfResult(lastStartId)) removeForeground()
+  }
+
+  private fun releaseCall() {
     val ending = call
     call = null
     phase = Phase.RINGING
@@ -195,17 +224,16 @@ class CallService : Service() {
     main.removeCallbacks(retryRing)
     cpu?.let { if (it.isHeld) it.release() }
     cpu = null
-    stopForeground(STOP_FOREGROUND_REMOVE)
     CallWindowState.refresh()
-    stopSelf()
   }
 
   internal fun owns(id: String, actor: String) = call?.id == id && owner == actor
 
   override fun onDestroy() {
     if (running === this) {
-      end()
+      releaseCall()
       running = null
+      removeForeground()
     }
     super.onDestroy()
   }

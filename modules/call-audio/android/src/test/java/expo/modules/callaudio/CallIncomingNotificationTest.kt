@@ -161,6 +161,62 @@ class CallIncomingNotificationTest {
   }
 
   @Test
+  fun outgoingCancelledBeforeDeliveryStillPromotesAndStopsTheService() {
+    val call =
+      CallInfo(
+        UUID.randomUUID().toString(),
+        "callee",
+        "audio",
+        "Contacto",
+        System.currentTimeMillis() + 30_000,
+        incoming = false,
+      )
+    CallService.outgoing(context, call, "caller")
+    val intent = shadowOf(context).nextStartedService
+    assertNotNull(intent)
+    CallService.finish(call.id, "caller")
+    shadowOf(Looper.getMainLooper()).idle()
+
+    controller = Robolectric.buildService(CallService::class.java, intent).create().startCommand(0, 1)
+    val service = shadowOf(controller!!.get())
+    assertTrue(service.lastForegroundNotificationId > 0)
+    assertNull(service.lastForegroundNotification)
+    assertEquals(1, service.stopSelfResultId)
+    assertTrue(service.isForegroundStopped)
+    assertNull(CallService.current())
+    assertTrue(players.isEmpty())
+  }
+
+  @Test
+  fun outgoingRingbackRetriesDeniedFocusUntilHangup() {
+    val main = shadowOf(Looper.getMainLooper())
+    val audio = shadowOf(context.getSystemService(AudioManager::class.java))
+    val deadline = System.currentTimeMillis() + 30_000
+    audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+
+    CallTonePlayer.start(context, "cancelled", "", "outgoing", deadline)
+    main.idle()
+    assertFalse(players.single().isPlaying)
+    CallTonePlayer.stop("cancelled")
+    main.idle()
+
+    audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+    CallTonePlayer.start(context, "retry", "", "outgoing", deadline)
+    main.idle()
+    assertFalse(players.last().isPlaying)
+    audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+    main.idleFor(Duration.ofMillis(600))
+
+    assertEquals(2, players.size)
+    assertEquals(ShadowMediaPlayer.State.END, shadowOf(players.first()).state)
+    assertTrue(players.last().isPlaying)
+    assertTrue(players.last().isLooping)
+    CallTonePlayer.stop("retry")
+    main.idle()
+    assertEquals(ShadowMediaPlayer.State.END, shadowOf(players.last()).state)
+  }
+
+  @Test
   fun theNativeServiceRingsAndExpiresWithoutAReactActivityOrJavascriptTimer() {
     shadowOf(context.getSystemService(PowerManager::class.java)).setIsInteractive(false)
     val service =
