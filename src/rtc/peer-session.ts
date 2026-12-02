@@ -10,7 +10,10 @@ import { startCallMedia, stopCallMedia } from '../services/native-call-media';
 interface PeerCallbacks {
   callId: string;
   isActive: () => boolean;
-  onCandidate: (candidate: CallIceCandidate | null) => void;
+  onCandidate: (
+    candidate: CallIceCandidate | null,
+    localSdp?: string,
+  ) => void;
   onStreams: (local: MediaStream, remote?: MediaStream) => void;
   onConnectionState: (state: string) => void;
   onDeviceEnded: (kind: string) => void;
@@ -87,7 +90,9 @@ export function createPeerSession() {
       const connection = new rtc.RTCPeerConnection({ iceServers });
       peer = connection;
       connection.addEventListener('icecandidate', (event) => {
-        if (active()) callbacks.onCandidate(event.candidate?.toJSON() ?? null);
+        if (active()) {
+          callbacks.onCandidate(event.candidate?.toJSON() ?? null, connection.localDescription?.sdp);
+        }
       });
       connection.addEventListener('track', (event) => {
         if (!active() || !event.track) return;

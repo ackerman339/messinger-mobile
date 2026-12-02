@@ -19,6 +19,7 @@ export function createNegotiationEventHandlers(
       return;
     }
     negotiation.setNegotiation(session, data);
+    lifecycle.sync(session);
     negotiation.createOffer(session, data);
   }
 
@@ -69,16 +70,16 @@ export function createNegotiationEventHandlers(
     ) {
       return;
     }
-    if (!session.candidates.has(data.negotiationId) && session.candidates.size >= 4) {
-      return;
+    if (session.iceDelivery.queueRemote(data)) {
+      negotiation.enqueue(session, () => negotiation.flushCandidates(session, data.negotiationId));
     }
-    const queue = session.candidates.get(data.negotiationId) ?? [];
-    if (queue.length >= 256) {
-      return;
+  }
+
+  function handleIceCandidateAck(data: CallServerPayloads['CALL_ICE_CANDIDATE_ACK']) {
+    const session = store.match(data.callId);
+    if (session && store.live(session) && session.negotiation?.negotiationId === data.negotiationId) {
+      session.iceDelivery.acknowledge(data.sequence);
     }
-    queue.push(data.candidate);
-    session.candidates.set(data.negotiationId, queue);
-    negotiation.enqueue(session, () => negotiation.flushCandidates(session, data.negotiationId));
   }
 
   function handleNegotiationCompleted(data: CallServerPayloads['CALL_NEGOTIATION_COMPLETED']) {
@@ -97,6 +98,8 @@ export function createNegotiationEventHandlers(
     }
     session.delivery.clear();
     session.negotiation!.status = data.status;
+    session.retired.add(data.negotiationId);
+    session.iceDelivery.reset();
     store.publish(session, {
       notice: 'La negociación finalizó. Consultando el estado de la llamada.',
     });
@@ -108,6 +111,7 @@ export function createNegotiationEventHandlers(
     handleAnswer,
     handleSignalAck,
     handleIceCandidate,
+    handleIceCandidateAck,
     handleNegotiationCompleted,
     handleNegotiationEnd,
   };

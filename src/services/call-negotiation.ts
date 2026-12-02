@@ -1,5 +1,6 @@
 import type { RTCPeerConnection } from 'react-native-webrtc';
 import { sdpHash } from '../signaling/sdp-hash';
+import { matchesIceCandidate } from '../signaling/ice-candidate-delivery';
 import type { Negotiation, SignalAck, CallServerPayloads } from '../types/call';
 import type { CallLifecycle } from './call-lifecycle';
 import type { CallStore } from '../state/call-store';
@@ -13,10 +14,10 @@ export function createCallNegotiation(store: CallStore, lifecycle: CallLifecycle
   function setNegotiation(session: Session, negotiation: Negotiation) {
     if (session.negotiation) {
       session.retired.add(session.negotiation.negotiationId);
-      session.candidates.delete(session.negotiation.negotiationId);
     }
     session.negotiation = negotiation;
     session.delivery.clear();
+    session.iceDelivery.reset(negotiation.negotiationId);
     session.negotiationRequest = undefined;
   }
 
@@ -38,15 +39,10 @@ export function createCallNegotiation(store: CallStore, lifecycle: CallLifecycle
     return session.rtc.prepare(session.view.media, {
       callId: session.view.callId!,
       isActive: () => store.live(session),
-      onCandidate: (candidate) => {
-        if (!session.negotiation || !session.view.callId) {
-          return;
+      onCandidate: (candidate, localSdp) => {
+        if (session.negotiation) {
+          session.iceDelivery.queueLocal(session.negotiation.negotiationId, candidate, localSdp);
         }
-        wsClient.emit('CALL_ICE_CANDIDATE', {
-          callId: session.view.callId,
-          negotiationId: session.negotiation.negotiationId,
-          candidate,
-        });
       },
       onStreams: (local, remote) => store.publish(session, { local, remote }),
       onConnectionState: (state) => handlePeerState(session, state),
@@ -104,6 +100,7 @@ export function createCallNegotiation(store: CallStore, lifecycle: CallLifecycle
       if (!isCurrent()) return;
       const offer = await peer.createOffer(restarting ? { iceRestart: true } : undefined);
       if (!isCurrent()) return;
+      session.iceDelivery.beginLocal(current.negotiationId, offer.sdp ?? '');
       await peer.setLocalDescription(offer);
       if (!isCurrent()) return;
       await deliver(session, 'CALL_OFFER', peer.localDescription!.sdp);
@@ -112,6 +109,22 @@ export function createCallNegotiation(store: CallStore, lifecycle: CallLifecycle
 
   function syncMedia(session: Session, state: CallServerPayloads['CALL_STATE']) {
     const { call, negotiation } = state;
+    const connectionId = wsClient.connectionId;
+    if (negotiation && ['CANCELLED', 'EXPIRED', 'FAILED'].includes(negotiation.status)) {
+      session.retired.add(negotiation.negotiationId);
+      session.iceDelivery.reset();
+    }
+    const canSendIce =
+      connectionId &&
+      call.peerAvailable === true &&
+      negotiation &&
+      call.currentNegotiationId === negotiation.negotiationId &&
+      !session.retired.has(negotiation.negotiationId);
+    session.iceDelivery.confirm(
+      canSendIce
+        ? { callId: call.callId, negotiationId: negotiation.negotiationId, connectionId }
+        : undefined,
+    );
     const peer = session.rtc.peer;
     if (call.status === 'accepted' && peer?.connectionState === 'connected') {
       wsClient.emit('CALL_CONNECTED', { callId: call.callId });
@@ -164,7 +177,10 @@ export function createCallNegotiation(store: CallStore, lifecycle: CallLifecycle
     data: CallServerPayloads['CALL_ANSWER'],
   ) {
     enqueue(session, async () => {
-      if (session.negotiation?.negotiationId !== data.negotiationId) {
+      if (
+        session.negotiation?.negotiationId !== data.negotiationId ||
+        session.retired.has(data.negotiationId)
+      ) {
         return;
       }
       if ((await sdpHash(data.sdp)) !== data.signalId) {
@@ -206,6 +222,7 @@ export function createCallNegotiation(store: CallStore, lifecycle: CallLifecycle
       }
       session.remoteNegotiationId = data.negotiationId;
       session.applied.add(key);
+      session.iceDelivery.setPeerSupport(data.supportsIceCandidateAck === true);
       wsClient.emit('CALL_SIGNAL_ACK', ack);
       await flushCandidates(session, data.negotiationId);
       if (!store.live(session)) {
@@ -213,11 +230,12 @@ export function createCallNegotiation(store: CallStore, lifecycle: CallLifecycle
       }
       if (type === 'CALL_OFFER') {
         const answer = await peer.createAnswer();
-        if (!store.live(session)) {
+        if (!store.live(session) || session.negotiation?.negotiationId !== data.negotiationId) {
           return;
         }
+        session.iceDelivery.beginLocal(data.negotiationId, answer.sdp ?? '');
         await peer.setLocalDescription(answer);
-        if (!store.live(session)) {
+        if (!store.live(session) || session.negotiation?.negotiationId !== data.negotiationId) {
           return;
         }
         await deliver(session, 'CALL_ANSWER', peer.localDescription!.sdp);
@@ -228,24 +246,25 @@ export function createCallNegotiation(store: CallStore, lifecycle: CallLifecycle
   async function flushCandidates(session: Session, negotiationId: string) {
     if (
       session.negotiation?.negotiationId !== negotiationId ||
+      session.retired.has(negotiationId) ||
       session.remoteNegotiationId !== negotiationId ||
       !session.rtc.peer?.remoteDescription
     ) {
       return;
     }
     const peer = session.rtc.peer;
-    const candidates = session.candidates.get(negotiationId) ?? [];
-    while (candidates.length && store.live(session)) {
-      const candidate = candidates.shift()!;
-      // Discard stale ICE generations even when the negotiation ID was reused by a duplicate event.
-      if (
-        candidate?.usernameFragment &&
-        !peer.remoteDescription!.sdp.includes(`a=ice-ufrag:${candidate.usernameFragment}`)
-      ) {
-        continue;
-      }
-      await peer.addIceCandidate(candidate ?? undefined);
-    }
+    await session.iceDelivery.applyRemote(
+      negotiationId,
+      () =>
+        store.live(session) &&
+        session.negotiation?.negotiationId === negotiationId &&
+        !session.retired.has(negotiationId),
+      async (candidate) => {
+        if (matchesIceCandidate(candidate, peer.remoteDescription!.sdp)) {
+          await peer.addIceCandidate(candidate ?? undefined);
+        }
+      },
+    );
   }
   return { setNegotiation, enqueue, receive, flushCandidates, createOffer, syncMedia, reportRecovered, requestNegotiation };
 }

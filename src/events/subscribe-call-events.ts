@@ -48,6 +48,7 @@ export function subscribeCallEvents(
   on('CALL_ANSWER', negotiations.handleAnswer);
   on('CALL_SIGNAL_ACK', negotiations.handleSignalAck);
   on('CALL_ICE_CANDIDATE', negotiations.handleIceCandidate);
+  on('CALL_ICE_CANDIDATE_ACK', negotiations.handleIceCandidateAck);
   on('CALL_NEGOTIATION_COMPLETED', negotiations.handleNegotiationCompleted);
   on('CALL_NEGOTIATION_END', negotiations.handleNegotiationEnd);
   unsubscribe.push(
